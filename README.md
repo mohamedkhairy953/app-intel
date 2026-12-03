@@ -1,0 +1,116 @@
+# App Intel
+
+Crawl Android apps every month, decompile them, store each app's source code,
+and let analysts ask an LLM how any app implements something. Answers point to
+the exact source location (`file:line`).
+
+**Status:** design phase. The next step is a pilot.
+**Full design:** [`docs/system-design.html`](docs/system-design.html), with the
+architecture diagram, technologies, capacity estimates and risks.
+
+## What we're building
+
+```
+Discover → Acquire → Analyze → Facts store       (every app, every month, no LLM)
+                        │
+                        └─ promote ─→ Deep index ←─ tool calls ─→ Ask
+                                     (watchlist + apps someone asks about)
+```
+
+1. **Discover:** find apps, refresh their store metadata, detect new versions.
+2. **Acquire:** download the APKs of new versions and store them by sha256.
+3. **Analyze:**
+   - decompile to source with jadx;
+   - strip third-party library code using a list of known library packages;
+   - extract manifest, permissions, strings and URLs.
+4. **Facts store:** per-app facts in PostgreSQL, cross-app facts in
+   ClickHouse, and the decompiled source archived in S3.
+5. **Deep index**, built only for watchlist apps and apps someone asks about:
+   - code search;
+   - call graph;
+   - per-class LLM summaries, including suggested names for obfuscated
+     classes;
+   - embeddings.
+6. **Ask:** an agent loop answers questions using tools over the index:
+   - `semantic_search`, `search_code`, `read_class`
+   - `find_callers` / `find_callees`
+   - `get_manifest`, `query_facts`
+
+   Every cited `file:line` is checked automatically. Hard questions are
+   escalated to a stronger model.
+
+## Key decisions
+
+- **Index in tiers.** Facts and the decompiled source are kept for every app.
+  The LLM-built deep index is made only for a watchlist (about 20k apps) and
+  for apps someone asks about. Doing it for all ~2M apps would cost about
+  $200k per pass; the watchlist costs about $2–3k, and after that only changed
+  classes are re-summarized. *(Estimates.)*
+- **An agent that searches the code itself, not plain vector RAG.**
+  Obfuscated names and features spread over many files make "top-5 similar
+  chunks" retrieval unreliable.
+- **Summarize obfuscated code with suggested names** (for example `a.b.c` →
+  `ChatSocketManager`). Embedding these summaries is what makes the code
+  searchable by meaning.
+- **Models:**
+  - open-source embedding model, run locally;
+  - summaries from a local coding model (vLLM) or Claude Haiku 5.5 through
+    the Batch API, to be decided in the pilot;
+  - questions answered by Claude Haiku 5.5, escalating to Sonnet 5.5 or
+    Opus 5.5.
+
+## Technology stack (production target)
+
+| Area | Technology |
+|---|---|
+| Orchestration | Temporal |
+| Discovery | Python + google-play-scraper, PostgreSQL |
+| Acquire | apkeep-based workers, account pool + proxies, Vault, Redis rate limits, S3 |
+| Analyze | jadx, apktool, androguard on EKS + Karpenter spot nodes |
+| Facts | PostgreSQL, ClickHouse, S3 (source archive) |
+| Deep index | Zoekt, call graph in PostgreSQL, vLLM or Claude Haiku 5.5 Batch, Hugging Face TEI → Qdrant |
+| Ask | FastAPI + Anthropic Python SDK, Next.js UI + SSO |
+| Platform | Terraform, Prometheus/Grafana, OpenTelemetry, Langfuse |
+
+## Capacity estimates (to be replaced with pilot measurements)
+
+- About 2M apps, which is about 67k apps a day for one full pass a month.
+- About 150 spot vCPUs for decompiling.
+- Per full snapshot: about 60 TB of APKs and about 6 TB of decompiled source.
+- Cost per question: about $0.01–0.03 on Haiku 5.5, about $0.15–1.50 when
+  escalated.
+
+## Risks
+
+- Automated Google Play downloads break Google's Terms of Service, and accounts
+  get banned at volume. Alternatives: mirrors, or AndroZoo for research.
+- Keep decompiled code internal; never copy it into products or reuse secrets
+  found in it. Get legal sign-off on scope.
+- Decompiled code is sent to the LLM provider, so check the API's
+  data-retention terms.
+- Packed apps, Flutter apps and native code decompile poorly.
+- iOS is out of scope: App Store binaries are encrypted.
+
+## Next step: pilot
+
+- **Scope:** a minimal version of the real pipeline on one machine, for 5–10
+  chosen apps (including heavily obfuscated ones):
+  - jadx with library stripping
+  - ripgrep instead of Zoekt
+  - PostgreSQL + pgvector
+  - a local embedding model
+  - the agent loop on Claude Haiku 5.5, with escalation
+- **Success:** correct, verifiable answers to 20–30 real questions with known
+  answers, plus measured tokens and cost per app and per question.
+
+**Needed to start:**
+- the list of apps;
+- an Anthropic API key;
+- a machine with Java 11+ for jadx.
+
+## Open questions
+
+1. How many apps a month, and which ones (all apps, a category, top charts)?
+2. Where will it run (AWS, GCP, our own servers)?
+3. Local GPU models or Claude Haiku 5.5 Batch for summaries?
+4. Who asks the questions: analysts in a chat UI, or automated reports?

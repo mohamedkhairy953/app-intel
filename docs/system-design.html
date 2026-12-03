@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App Crawler System Design</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical design document shown to colleagues
+   IDEA an engineering blueprint sheet: one big exact drawing, then spec tables
+   PICTURE the full architecture, ingest row on top, deep index + ask row below
+   COLOUR ice ground, ink text, hot pink only for the tiering decision
+   TYPE Space Grotesk headings + Inter text
+   LAYOUT finding + figures band, full-width diagram, then tables in one column */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--panel:light-dark(#ffffff,#0c3242);--soft:light-dark(#c4e3ee,#123c4e);--mute:light-dark(#3d5a66,#9cc3d1);--pink:#ff2e7e;--pinksoft:light-dark(#ffe3ee,#3a1530);--line:light-dark(#9cc7d6,#24546a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;letter-spacing:-.02em;line-height:1.1;text-wrap:balance}
+h1{font-size:clamp(30px,4.4vw,48px);margin:0 0 14px;max-width:22ch}
+h2{font-size:clamp(22px,2.6vw,30px);margin:0 0 12px}
+h3{font-size:18px;margin:0 0 6px}
+p{max-width:70ch;margin:0 0 12px}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:17px;color:var(--mute)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:12px;margin-top:22px}
+.figs div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.figs b{display:block;font:700 clamp(24px,3vw,32px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap}
+.figs span{font-size:13px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-top:18px}
+.nav a{color:var(--ink);text-decoration-color:var(--pink);text-underline-offset:3px}
+figure{margin:0}
+.diag{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
+.diag svg{display:block;width:100%;min-width:900px;height:auto}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+.alt{background:var(--soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--panel);font-size:14.5px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:13px;color:var(--mute)}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td b{font-weight:600}
+tr.hot td{background:var(--pinksoft)}
+.tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:99px;background:var(--soft);white-space:nowrap}
+.tag.p{background:var(--pink);color:#fff}
+ol.steps{padding-left:1.3em;max-width:80ch}
+ol.steps li{margin-bottom:8px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(18em,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}
+.card ul{margin:6px 0 0;padding-left:1.1em}
+.card li{margin-bottom:5px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);font-weight:600;color:var(--mute);text-align:left;flex:none;max-width:45%}}
+</style>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<h1>Crawl every app for facts each month; deep‑index only the apps you ask about</h1>
+<p class="lede">System design for a monthly Android crawl that downloads and decompiles apps, stores cheap static facts for all of them, and builds a full code index with LLM summaries for a watchlist plus on‑demand apps. Analysts query it through an agent with search tools.</p>
+<div class="figs">
+<div><b>~2M</b><span>Google Play apps in the monthly cycle</span></div>
+<div><b>~67k/day</b><span>apps through the pipeline for one full pass a month</span></div>
+<div><b>~150 vCPU</b><span>spot workers for decompile + analysis</span></div>
+<div><b>~$200k vs ~$3k</b><span>LLM indexing for all apps vs a 20k‑app watchlist</span></div>
+</div>
+<p class="note">All figures are planning estimates from stated assumptions (see Capacity), to be replaced with measurements from the pilot. Not being built yet.</p>
+<nav class="nav scroll"><a href="#arch">Architecture</a><a href="#tiers">Tiers</a><a href="#stack">Components &amp; tech</a><a href="#capacity">Capacity</a><a href="#ask">How a question runs</a><a href="#risks">Risks</a><a href="#pilot">Pilot</a></nav>
+</div>
+</header>
+
+<section class="band" id="arch" style="padding-top:0">
+<div class="wrap">
+<figure>
+<div class="diag">
+<svg viewBox="0 0 1200 770" role="img" aria-label="Architecture: discovery, download, analysis and fact storage run monthly for all apps; a deep index with code search, call graph, summaries and embeddings is built for watchlist and on-demand apps; an agent API answers analyst questions using tools over the deep index and the facts database.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker>
+<marker id="arp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#ff2e7e"/></marker>
+</defs>
+<g font-family="Inter, sans-serif" fill="currentColor">
+<!-- orchestration bar -->
+<rect x="30" y="10" width="1140" height="36" rx="6" fill="var(--soft)"/>
+<text x="600" y="33" text-anchor="middle" font-size="13" font-weight="600">Orchestration · Temporal workflows (monthly schedule, retries, rate limits, backpressure)</text>
+
+<!-- top row panels -->
+<rect x="30" y="70" width="240" height="252" rx="8" fill="var(--soft)"/>
+<rect x="330" y="70" width="240" height="252" rx="8" fill="var(--soft)"/>
+<rect x="630" y="70" width="240" height="252" rx="8" fill="var(--soft)"/>
+<rect x="930" y="70" width="240" height="252" rx="8" fill="var(--soft)"/>
+<text font-family="Space Grotesk, sans-serif" font-weight="700" font-size="16">
+<tspan x="46" y="96">1 Discover</tspan><tspan x="346" y="96">2 Acquire</tspan><tspan x="646" y="96">3 Analyze</tspan><tspan x="946" y="96">4 Facts store</tspan>
+</text>
+<text font-size="11.5" fill="var(--mute)"><tspan x="46" y="113">all apps · monthly</tspan><tspan x="346" y="113">changed versions</tspan><tspan x="646" y="113">every downloaded APK</tspan><tspan x="946" y="113">all apps · no LLM</tspan></text>
+
+
+<!-- top arrows -->
+<g stroke="currentColor" stroke-width="1.6" fill="none" marker-end="url(#ar)">
+<line x1="272" y1="196" x2="326" y2="196"/><line x1="572" y1="196" x2="626" y2="196"/><line x1="872" y1="196" x2="926" y2="196"/>
+</g>
+<text font-size="11" text-anchor="middle"><tspan x="300" y="184">new</tspan><tspan x="300" y="214">versions</tspan><tspan x="600" y="184">APK</tspan><tspan x="600" y="214">sha256</tspan><tspan x="900" y="184">facts +</tspan><tspan x="900" y="214">source</tspan></text>
+
+<!-- bottom panels -->
+<rect x="30" y="400" width="720" height="290" rx="8" fill="var(--pinksoft)" stroke="#ff2e7e" stroke-width="1.5"/>
+<rect x="830" y="400" width="340" height="290" rx="8" fill="var(--soft)"/>
+<text font-family="Space Grotesk, sans-serif" font-weight="700" font-size="16"><tspan x="46" y="426">5 Deep index</tspan><tspan x="846" y="426">6 Ask</tspan></text>
+<text font-size="11.5" fill="var(--mute)"><tspan x="160" y="426">watchlist + on‑demand apps only</tspan><tspan x="900" y="426">analysts</tspan></text>
+
+<g id="boxes"></g>
+
+<!-- vertical / cross arrows -->
+<line x1="700" y1="324" x2="700" y2="396" stroke="#ff2e7e" stroke-width="2" marker-end="url(#arp)"/>
+<text x="710" y="356" font-size="11.5" font-weight="600" fill="#ff2e7e">promote</text>
+<text x="710" y="372" font-size="11" fill="var(--mute)">watchlist / first question</text>
+<line x1="1050" y1="398" x2="1050" y2="326" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<text x="1060" y="356" font-size="11.5">SQL: SDKs, URLs,</text>
+<text x="1060" y="372" font-size="11.5">permissions</text>
+<line x1="752" y1="520" x2="826" y2="520" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<text x="789" y="508" font-size="11" text-anchor="middle">tool</text>
+<text x="789" y="540" font-size="11" text-anchor="middle">calls</text>
+
+<!-- platform bar -->
+<rect x="30" y="716" width="1140" height="36" rx="6" fill="var(--soft)"/>
+<text x="600" y="739" text-anchor="middle" font-size="13" font-weight="600">Platform · AWS EKS + Karpenter · Terraform · Prometheus/Grafana · OpenTelemetry · Langfuse (LLM traces + cost)</text>
+</g>
+</svg>
+</div>
+<figcaption>Steps 1–4 run for every app each month and use no LLM, so their cost grows only with compute and storage. Step 5, the expensive part, runs only when an app is on the watchlist or someone asks about it, and only re‑summarizes classes whose code changed.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band alt" id="tiers">
+<div class="wrap">
+<h2>Three tiers keep the monthly cost bounded</h2>
+<p>Running LLM summaries over the full catalog every month would cost roughly as much as the rest of the system combined many times over. Tiering puts LLM spend only where questions are actually asked.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Tier</th><th>Scope</th><th>What you get</th><th>Main technology</th><th>LLM cost</th></tr></thead>
+<tbody>
+<tr><td><b>0 · Catalog</b></td><td>All ~2M apps</td><td>Name, developer, category, installs, rating, version, update date</td><td>Python scrapers, Postgres</td><td>None</td></tr>
+<tr><td><b>1 · Static facts</b></td><td>Every downloaded version</td><td>SDKs, permissions, manifest components, URLs/hosts, strings, class list; compressed decompiled source kept in S3</td><td>jadx, androguard, ClickHouse, S3</td><td>None</td></tr>
+<tr class="hot"><td><b>2 · Deep index</b></td><td>Watchlist (e.g. 20k) + on demand</td><td>Code search, call graph, per‑class summaries, suggested names for obfuscated classes, embeddings</td><td>Zoekt, vLLM or Claude Haiku 5.5 Batch, Qdrant</td><td>About $0.05–0.50 per app on the first pass, then only changed classes</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="stack">
+<div class="wrap">
+<h2>Components and technologies</h2>
+<p>Production choices, with what the pilot uses instead so it can start on one machine.</p>
+<div class="scroll">
+<table class="stack" id="tech">
+<thead><tr><th>#</th><th>Component</th><th>Responsibility</th><th>Production technology</th><th>Pilot substitute</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="capacity">
+<div class="wrap">
+<h2>Capacity for one full pass a month</h2>
+<p>Assumptions: ~2M apps, average APK 30 MB, about 2 vCPU‑minutes and 4 GB peak RAM to decompile and analyze one app, about 3 MB of compressed app‑only source after removing library code. After the first month, only apps with a new version are downloaded again.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Stage</th><th class="n">Per app</th><th class="n">Per day</th><th class="n">Per month</th><th>Fleet / store</th></tr></thead>
+<tbody>
+<tr><td>Metadata refresh</td><td class="n">1–3 requests</td><td class="n">~67k apps</td><td class="n">~2M apps</td><td>4–8 workers behind a proxy pool</td></tr>
+<tr><td>APK download</td><td class="n">~30 MB</td><td class="n">~2 TB</td><td class="n">~60 TB</td><td>20–40 workers, account pool, rate limits</td></tr>
+<tr><td>Decompile + analyze</td><td class="n">~2 vCPU‑min</td><td class="n">~2,200 vCPU‑h</td><td class="n">~67k vCPU‑h</td><td>~150 spot vCPU with headroom</td></tr>
+<tr><td>APK storage</td><td class="n">~30 MB</td><td class="n">–</td><td class="n">~60 TB per snapshot</td><td>S3; older versions to Glacier</td></tr>
+<tr><td>Decompiled source</td><td class="n">~3 MB</td><td class="n">–</td><td class="n">~6 TB per snapshot</td><td>S3 (tar.zst)</td></tr>
+<tr><td>Cross‑app facts</td><td class="n">~5k rows</td><td class="n">–</td><td class="n">~10B rows</td><td>ClickHouse cluster</td></tr>
+<tr><td>Deep index (20k apps)</td><td class="n">~2M tokens</td><td class="n">–</td><td class="n">~40B tokens first pass</td><td>~$2–3k via Haiku 5.5 Batch, or a GPU node running vLLM</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Claude Haiku 5.5 is $0.10 / $0.50 per million input/output tokens; the Batch API halves that. Running the deep index on all 2M apps would be ~4T tokens, which is why it is tiered.</p>
+</div>
+</section>
+
+<section class="band" id="ask">
+<div class="wrap">
+<h2>How a question runs</h2>
+<div class="cols">
+<div>
+<ol class="steps">
+<li><b>Analyst asks</b> in the web UI, e.g. “How does App X keep its chat connection alive in the background?”</li>
+<li><b>Promote if needed.</b> If App X has no deep index yet, the API starts a Temporal job to build one (minutes) and tells the analyst it is preparing.</li>
+<li><b>Agent loop</b> on Claude Haiku 5.5 plans, then calls tools: semantic search over summaries, regex code search, read a class, find callers and callees, read the manifest, query facts.</li>
+<li><b>Answer with file:line references.</b> A checker opens every reference; if one doesn't exist, or the model reports low confidence, the question is rerun on Claude Sonnet 5.5 or Opus 5.5.</li>
+<li><b>Trace and cost</b> of each run are logged in Langfuse; good answers are saved to the app's knowledge page.</li>
+</ol>
+</div>
+<div class="card">
+<h3>Agent tools</h3>
+<ul>
+<li><code>semantic_search(app, question)</code> → Qdrant over class summaries</li>
+<li><code>search_code(app, regex)</code> → Zoekt</li>
+<li><code>read_class(app, name)</code> → source from S3, with suggested names</li>
+<li><code>find_callers / find_callees(method)</code> → call graph in Postgres</li>
+<li><code>get_manifest(app)</code>, <code>list_sdks(app)</code></li>
+<li><code>query_facts(sql)</code> → read‑only ClickHouse, for cross‑app questions</li>
+</ul>
+<p class="note">Estimated cost: $0.01–0.03 per question on Haiku 5.5; $0.15–1.50 when escalated.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="risks">
+<div class="wrap">
+<h2>Risks and open decisions</h2>
+<div class="cols">
+<div class="card"><h3>Acquisition</h3><ul><li>Automated Google Play downloads break Google's Terms of Service; accounts get banned at volume.</li><li>Mirrors (APKPure, APKMirror) are easier but incomplete; the research dataset AndroZoo is an option for analysis use.</li><li>iOS is out of scope: App Store binaries are encrypted.</li></ul></div>
+<div class="card"><h3>Legal and data</h3><ul><li>Keep decompiled code internal; never copy it into products or reuse secrets found in it.</li><li>Decompiled code is sent to the LLM provider: check API data‑retention terms.</li><li>Get legal sign‑off on scope before crawling at scale.</li></ul></div>
+<div class="card"><h3>Technical</h3><ul><li>Packed apps (Jiagu, Bangcle) need dynamic unpacking; flag and skip at first.</li><li>Flutter and native code decompile poorly; index strings only.</li><li>Open decision: local GPU models vs Haiku 5.5 Batch for summaries. Decide on pilot cost and quality.</li></ul></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="pilot">
+<div class="wrap">
+<h2>Pilot scope (next)</h2>
+<p>One machine, 5–10 chosen apps including obfuscated ones, steps 3–6 only: jadx with library stripping, ripgrep, Postgres with pgvector, a local embedding model, and the agent loop on Claude Haiku 5.5 with escalation. Success means correct, verifiable answers to 20–30 real questions with known answers, plus measured tokens and cost per app and per question. Those numbers replace the estimates on this page.</p>
+</div>
+</section>
+
+<script>
+{
+const C=[
+["Discovery","Store crawler","Find apps, refresh metadata, detect new versions by versionCode","Python + google-play-scraper, Temporal cron","Script over a fixed app list"],
+["Discovery","App catalog","Apps, versions, crawl state","PostgreSQL (RDS)","PostgreSQL"],
+["Orchestration","Workflow engine","Schedule monthly cycle, fan out jobs, retries, backpressure","Temporal","Plain Python loop"],
+["Acquire","Download fleet","Fetch APK + split APKs","Go/Python workers wrapping apkeep or a Play protocol client","Manual APK files"],
+["Acquire","Accounts & proxies","Account pool, rotating proxies, per‑account rate limits","HashiCorp Vault, Redis token buckets, proxy provider","Not needed"],
+["Acquire","Raw store","APKs, addressed by sha256, versioned","Amazon S3 + lifecycle to Glacier","Local disk"],
+["Analyze","Analysis workers","Decompile, strip libraries, extract facts","EKS + Karpenter spot nodes; containers with jadx, apktool, androguard + known-library package list","Same tools on one VM"],
+["Facts","Facts DB","Per‑app SDKs, permissions, components","PostgreSQL","PostgreSQL"],
+["Facts","Cross‑app analytics","Strings, URLs, classes across all apps","ClickHouse","PostgreSQL"],
+["Facts","Source archive","Decompiled app‑only source per version","S3 (tar.zst)","Local disk"],
+["Deep index","Code search","Fast regex over source","Zoekt","ripgrep"],
+["Deep index","Call graph","Who calls whom, per method","PostgreSQL tables (from androguard)","PostgreSQL"],
+["Deep index","Summarizer","Per‑class summary + suggested names","vLLM serving an open coding model on GPU, or Claude Haiku 5.5 Batch API","Claude Haiku 5.5"],
+["Deep index","Summary cache","Skip unchanged or shared classes by class hash","PostgreSQL / Redis","PostgreSQL"],
+["Deep index","Embeddings","Vectors for summaries and code chunks","Hugging Face TEI + open embedding model → Qdrant","Local model → pgvector"],
+["Ask","Agent API","Agent loop, tools, model router, citation check","FastAPI + Anthropic Python SDK; Claude Haiku 5.5 → Sonnet 5.5 / Opus 5.5","Same"],
+["Ask","Analyst UI","Chat, app pages, saved answers","Next.js + company SSO","Simple web page or CLI"],
+["Platform","Ops","Infra, metrics, traces, LLM cost","Terraform, Prometheus/Grafana, OpenTelemetry, Langfuse","Logs"]
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const H=["#","Component","Responsibility","Production technology","Pilot substitute"];
+document.querySelector("#tech tbody").innerHTML=C.map((r,i)=>`<tr><td data-l="${H[0]}"><span class="tag${r[0]==="Deep index"?" p":""}">${esc(r[0])}</span></td><td data-l="${H[1]}"><b>${esc(r[1])}</b></td><td data-l="${H[2]}">${esc(r[2])}</td><td data-l="${H[3]}">${esc(r[3])}</td><td data-l="${H[4]}">${esc(r[4])}</td></tr>`).join("");
+for(const t of document.querySelectorAll("table.stack")){const hs=[...t.tHead.rows[0].cells].map(c=>c.textContent);for(const tr of t.tBodies[0].rows)[...tr.cells].forEach((c,i)=>{if(!c.dataset.l)c.dataset.l=hs[i]||""})}
+
+const B=[
+[46,126,"Store crawler","google-play-scraper"],[46,190,"Change detector","versionCode diff → queue"],[46,254,"App catalog","PostgreSQL"],
+[346,126,"Download fleet","apkeep + Go workers"],[346,190,"Accounts + proxies","Vault · Redis limits"],[346,254,"APK store","S3, sha256‑addressed"],
+[646,126,"Analysis workers","EKS + Karpenter spot"],[646,190,"Decompile","jadx · apktool · androguard"],[646,254,"Library stripping","known-library package list"],
+[946,126,"Facts DB","PostgreSQL"],[946,190,"Cross‑app facts","ClickHouse"],[946,254,"Source archive","S3 · tar.zst"],
+[50,446,"Code search","Zoekt",330],[390,446,"Call graph","PostgreSQL",340],[50,512,"Summarizer","vLLM or Haiku 5.5 Batch",330],[390,512,"Embeddings → vectors","TEI → Qdrant",340],[50,578,"Summary cache","class‑hash → reuse summary",330],[390,578,"Suggested names","a.b.c → ChatSocketManager",340],
+[850,442,"Analyst UI","Next.js + SSO",300,52],[850,502,"Agent API","FastAPI + Anthropic SDK",300,52],[850,562,"Model router","Haiku 5.5 → Sonnet / Opus 5.5",300,52],[850,622,"Citation check","verify every file:line",300,52]
+];
+document.getElementById("boxes").innerHTML=B.map(([x,y,a,b,w=208,h=56])=>{return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="var(--panel)" stroke="var(--line)"/><text x="${x+12}" y="${y+22}" font-size="13" font-weight="600">${esc(a)}</text><text x="${x+12}" y="${y+40}" font-size="11.5" fill="var(--mute)">${esc(b)}</text>`}).join("");
+}
+</script>
+</body>
+</html>
