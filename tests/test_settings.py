@@ -17,6 +17,25 @@ def test_defaults_point_at_the_local_pilot_setup():
     assert settings.delay == 10
 
 
+def test_analyze_defaults():
+    settings = load_settings(env={}, project_dir=PROJECT)
+
+    assert settings.jadx == "jadx"
+    assert settings.jadx_threads == 8
+    assert settings.sources_dir == PROJECT / "data" / "sources"
+    assert settings.work_dir == PROJECT / "data" / "work"
+
+
+def test_analyze_settings_can_be_overridden():
+    settings = load_settings(
+        env={"APP_INTEL_JADX": "C:/tools/jadx/bin/jadx.bat", "APP_INTEL_JADX_THREADS": "12"},
+        project_dir=PROJECT,
+    )
+
+    assert settings.jadx == "C:/tools/jadx/bin/jadx.bat"
+    assert settings.jadx_threads == 12
+
+
 def test_the_credentials_file_defaults_to_the_private_folder_outside_the_project():
     settings = load_settings(
         env={"LOCALAPPDATA": "C:/Users/someone/AppData/Local"}, project_dir=PROJECT

@@ -1,0 +1,184 @@
+# Known third-party library packages: "<package prefix>  <library name>".
+# A class belongs to the library with the longest matching prefix.
+# Code that matches nothing here is treated as the app's own.
+
+# Platform, language runtimes
+android                             Android platform classes
+android.support                     Android Support Library
+androidx                            AndroidX
+androidx.compose                    Jetpack Compose
+androidx.media3                     AndroidX Media3
+androidx.camera                     CameraX
+com.android                         Android platform libraries
+com.android.billingclient           Google Play Billing
+com.android.installreferrer         Play Install Referrer
+com.android.volley                  Volley
+java                                Java runtime (desugared)
+javax                               Java extensions
+j$                                  Java runtime (desugared)
+kotlin                              Kotlin standard library
+kotlinx                             Kotlin extensions
+kotlinx.coroutines                  Kotlin coroutines
+kotlinx.serialization               Kotlin serialization
+kotlinx.collections                 Kotlin immutable collections
+kotlinx.datetime                    Kotlin datetime
+org.jetbrains                       JetBrains annotations
+org.intellij                        JetBrains annotations
+org.checkerframework                Checker Framework
+org.codehaus                        Codehaus
+org.w3c                             W3C DOM
+org.xml                             XML APIs
+org.xmlpull                         XmlPull
+org.kxml2                           kXML
+
+# Google
+com.google.android.gms              Google Play services
+com.google.firebase                 Firebase
+com.google.android.material         Material Components
+com.google.android.play             Google Play libraries
+com.google.android.exoplayer2       ExoPlayer
+com.google.android.datatransport    Google DataTransport
+com.google.android.flexbox          Flexbox
+com.google.common                   Guava
+com.google.thirdparty               Guava
+com.google.gson                     Gson
+com.google.protobuf                 Protocol Buffers
+com.google.zxing                    ZXing
+com.google.crypto.tink              Tink
+com.google.i18n.phonenumbers        libphonenumber
+com.google.mlkit                    ML Kit
+com.google.accompanist              Accompanist
+com.google.errorprone               Error Prone annotations
+com.google.j2objc                   J2ObjC annotations
+com.google.auto                     Google Auto
+com.google.api                      Google API types
+com.google.rpc                      Google API types
+com.google.type                     Google API types
+com.google.longrunning              Google API types
+com.google.logging                  Google API types
+com.google.android.libraries.identity.googleid   Google Identity
+com.google.androidbrowserhelper     Android Browser Helper
+com.google.maps                     Google Maps
+
+# Networking, serialization, storage
+okhttp3                             OkHttp
+okio                                Okio
+retrofit2                           Retrofit
+com.squareup                        Square libraries
+com.squareup.okhttp                 OkHttp 2
+com.squareup.picasso                Picasso
+com.squareup.moshi                  Moshi
+com.squareup.wire                   Wire
+io.grpc                             gRPC
+io.perfmark                         gRPC PerfMark
+io.netty                            Netty
+io.ktor                             Ktor
+org.apache                          Apache libraries
+org.json                            org.json
+org.chromium                        Chromium / Cronet
+org.xbill                           dnsjava
+com.fasterxml.jackson               Jackson
+com.alibaba.fastjson                Fastjson
+io.realm                            Realm
+net.sqlcipher                       SQLCipher
+net.zetetic                         SQLCipher
+com.tencent.mmkv                    MMKV
+org.greenrobot                      greenrobot (EventBus / greenDAO)
+
+# Async, dependency injection, utilities
+io.reactivex                        RxJava
+rx                                  RxJava 1
+rxdogtag2                           RxDogTag
+org.reactivestreams                 Reactive Streams
+dagger                              Dagger
+org.koin                            Koin
+arrow                               Arrow
+bolts                               Bolts
+butterknife                         Butter Knife
+timber.log                          Timber
+com.jakewharton                     Jake Wharton libraries
+org.slf4j                           SLF4J
+com.annimon                         Lightweight-Stream-API
+
+# Media, UI
+com.bumptech.glide                  Glide
+coil                                Coil
+coil3                               Coil
+com.airbnb.lottie                   Lottie
+com.airbnb.epoxy                    Epoxy
+com.caverock.androidsvg             AndroidSVG
+com.davemorrissey                   Subsampling Scale Image View
+org.webrtc                          WebRTC
+org.mp4parser                       mp4parser
+com.googlecode.mp4parser            mp4parser
+io.flutter                          Flutter
+com.facebook.react                  React Native
+com.facebook.hermes                 Hermes
+com.facebook.soloader               SoLoader
+com.facebook.yoga                   Yoga
+com.facebook.fresco                 Fresco
+com.facebook.drawee                 Fresco
+com.facebook.imagepipeline          Fresco
+com.facebook.shimmer                Shimmer
+com.unity3d                         Unity
+me.leolin                           ShortcutBadger
+
+# Crypto
+org.conscrypt                       Conscrypt
+org.bouncycastle                    Bouncy Castle
+org.spongycastle                    Spongy Castle
+com.nimbusds                        Nimbus JOSE + JWT
+
+# Analytics, crash reporting, ads, payments, messaging
+com.facebook.appevents              Facebook SDK
+com.facebook.login                  Facebook SDK
+com.facebook.share                  Facebook SDK
+com.facebook.ads                    Meta Audience Network
+com.appsflyer                       AppsFlyer
+com.adjust.sdk                      Adjust
+com.amplitude                       Amplitude
+com.mixpanel                        Mixpanel
+com.segment                         Segment
+com.onesignal                       OneSignal
+com.braze                           Braze
+com.appboy                          Braze
+com.crashlytics                     Crashlytics
+com.bugsnag                         Bugsnag
+io.sentry                           Sentry
+com.newrelic                        New Relic
+com.datadog                         Datadog
+com.instabug                        Instabug
+com.microsoft.appcenter             App Center
+com.tencent.bugly                   Bugly
+io.branch                           Branch
+com.applovin                        AppLovin
+com.ironsource                      ironSource
+com.vungle                          Vungle
+com.mopub                           MoPub
+com.stripe                          Stripe
+com.paypal                          PayPal
+com.braintreepayments               Braintree
+com.twilio                          Twilio
+com.pusher                          Pusher
+com.mapbox                          Mapbox
+leakcanary                          LeakCanary
+shark                               LeakCanary
+
+# Other
+ezvcard                             ez-vcard
+com.mobilecoin                      MobileCoin
+# MobileCoin's protobuf API ships under these top-level packages.
+account_ingest                      MobileCoin
+attest                              MobileCoin
+blockchain                          MobileCoin
+consensus_client                    MobileCoin
+consensus_common                    MobileCoin
+consensus_config                    MobileCoin
+consensus_peer                      MobileCoin
+fog_common                          MobileCoin
+fog_ledger                          MobileCoin
+fog_view                            MobileCoin
+ingest_common                       MobileCoin
+kex_rng                             MobileCoin
+quorum_set                          MobileCoin
+report                              MobileCoin

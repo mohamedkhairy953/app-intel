@@ -17,6 +17,10 @@ class ApkStore:
     def __init__(self, root: Path):
         self.root = Path(root)
 
+    def path_for(self, file_name: str) -> Path:
+        """Where a stored file lives, given the name recorded when it was added."""
+        return self.root / file_name[:2] / file_name
+
     def add(self, source: Path) -> StoredApk:
         """Move a downloaded file into the store. Identical content is kept once."""
         source = Path(source)
@@ -24,7 +28,7 @@ class ApkStore:
             sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
         size = source.stat().st_size
 
-        target = self.root / sha256[:2] / f"{sha256}{source.suffix}"
+        target = self.path_for(f"{sha256}{source.suffix}")
         if target.exists():
             source.unlink()
         else:

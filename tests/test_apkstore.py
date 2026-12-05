@@ -50,6 +50,13 @@ def test_the_same_content_is_stored_once(tmp_path):
     assert not (tmp_path / "incoming" / "b.apk").exists()
 
 
+def test_a_stored_file_can_be_found_again_by_its_name(tmp_path):
+    store = ApkStore(tmp_path / "apks")
+    stored = store.add(incoming_file(tmp_path))
+
+    assert store.path_for(stored.path.name) == stored.path
+
+
 def test_bundles_keep_their_own_extension(tmp_path):
     store = ApkStore(tmp_path / "apks")
 

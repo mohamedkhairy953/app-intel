@@ -4,6 +4,7 @@ import pytest
 
 from app_intel import cli
 from app_intel.acquire import DownloadError
+from app_intel.jadx import DecompileError, Decompiled
 from app_intel.playstore import StoreListing
 from conftest import TEST_DB_URL
 
@@ -52,6 +53,81 @@ def fake_apkeep(monkeypatch):
             return path
 
     monkeypatch.setattr(cli, "ApkeepDownloader", Downloader)
+
+
+MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:versionCode="42" android:versionName="1.0" package="com.example.app"/>"""
+
+
+@pytest.fixture
+def fake_jadx(monkeypatch):
+    class Decompiler:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def decompile(self, apk, out_dir):
+            if b"broken" in apk.read_bytes():
+                raise DecompileError("jadx produced no sources")
+            (out_dir / "sources" / "com" / "example" / "app").mkdir(parents=True)
+            (out_dir / "sources" / "com" / "example" / "app" / "Main.java").write_text("class Main {}")
+            (out_dir / "resources").mkdir()
+            (out_dir / "resources" / "AndroidManifest.xml").write_text(MANIFEST)
+            return Decompiled(out_dir / "sources", out_dir / "resources", errors=0)
+
+    monkeypatch.setattr(cli, "JadxDecompiler", Decompiler)
+
+
+def test_analyze_reports_what_it_analyzed(project, fake_store, fake_apkeep, fake_jadx, capsys):
+    cli.main(["discover"])
+    cli.main(["acquire"])
+    capsys.readouterr()
+
+    exit_code = cli.main(["analyze"])
+
+    assert exit_code == 0
+    assert "analyzed: com.example.app 1.0" in capsys.readouterr().out
+    assert len(list((project / "data" / "sources").rglob("Main.java"))) == 1
+
+
+def test_analyze_says_when_there_is_nothing_to_do(project, fake_jadx, capsys):
+    cli.main(["analyze"])
+
+    assert "Nothing to analyze" in capsys.readouterr().out
+
+
+def test_analyze_reports_failures_and_fails(project, fake_store, fake_jadx, monkeypatch, capsys):
+    class BrokenApk:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def download(self, package, dest_dir):
+            path = dest_dir / f"{package}.apk"
+            path.write_bytes(b"broken")
+            return path
+
+    monkeypatch.setattr(cli, "ApkeepDownloader", BrokenApk)
+    cli.main(["discover"])
+    cli.main(["acquire"])
+    capsys.readouterr()
+
+    exit_code = cli.main(["analyze"])
+
+    assert exit_code == 1
+    assert "failed: com.example.app: jadx produced no sources" in capsys.readouterr().out
+
+
+def test_status_shows_analyzed_versions_with_their_class_count(
+    project, fake_store, fake_apkeep, fake_jadx, capsys
+):
+    cli.main(["discover"])
+    cli.main(["acquire"])
+    cli.main(["analyze"])
+    capsys.readouterr()
+
+    cli.main(["status"])
+
+    line = next(l for l in capsys.readouterr().out.splitlines() if "com.example.app" in l)
+    assert line.split() == ["com.example.app", "1.0", "analyzed", "3", "B", "1", "app", "classes"]
 
 
 def test_discover_reports_new_versions(project, fake_store, capsys):

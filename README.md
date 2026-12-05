@@ -4,19 +4,21 @@ Crawl Android apps every month, decompile them, store each app's source code,
 and let analysts ask an LLM how any app implements something. Answers point to
 the exact source location (`file:line`).
 
-**Status:** pilot in progress. Discover and Acquire work end to end; Analyze is next.
+**Status:** pilot in progress. Discover, Acquire and Analyze work end to end; the deep index is next.
 **Full design:** [`docs/system-design.html`](docs/system-design.html), with the
 architecture diagram, technologies, capacity estimates and risks.
 
 ## Running the pilot
 
 Needs Python 3.12+ with [uv](https://docs.astral.sh/uv/), a local PostgreSQL,
-and [apkeep](https://github.com/EFForg/apkeep) on the PATH.
+Java 11+, and [apkeep](https://github.com/EFForg/apkeep) and
+[jadx](https://github.com/skylot/jadx) on the PATH.
 
 ```
 uv sync
 uv run app-intel discover   # look up each app in apps.txt, queue versions not seen before
 uv run app-intel acquire    # download queued versions, store each APK under its sha256
+uv run app-intel analyze    # decompile each APK, keep the app's own source, store its facts
 uv run app-intel status     # list every known version and where it stands
 uv run pytest               # tests; they use a separate app_intel_test database
 ```
@@ -28,6 +30,11 @@ uv run pytest               # tests; they use a separate app_intel_test database
 - Google Play needs an apkeep credentials file. It is kept outside the
   repository, by default at `%LOCALAPPDATA%\app-intel\secrets\apkeep.ini`.
 - APKs are stored in `data/apks/`, which git ignores.
+- Analyze decompiles with jadx and drops third-party library code, using the
+  package prefixes in `src/app_intel/libraries.txt`. The app's own source goes
+  to `data/sources/<first 16 hex of the APK sha256>/`.
+- Facts go to PostgreSQL: `analyses` (version code, SDK levels, class counts),
+  `permissions`, `components`, `sdks`, `urls`, `strings` and `classes`.
 - All settings and their `APP_INTEL_*` variables are in
   `src/app_intel/settings.py`.
 
@@ -35,8 +42,8 @@ uv run pytest               # tests; they use a separate app_intel_test database
 |---|---|
 | Discover | Working |
 | Acquire | Working |
-| Analyze | Next |
-| Facts store, Deep index, Ask | Not started |
+| Analyze, with facts in PostgreSQL | Working |
+| Deep index, Ask | Not started |
 
 ## What we're building
 

@@ -15,6 +15,8 @@ class Settings:
     apkeep_ini: Path | None
     source: str
     delay: float
+    jadx: str
+    jadx_threads: int
 
     @property
     def apks_dir(self) -> Path:
@@ -23,6 +25,16 @@ class Settings:
     @property
     def incoming_dir(self) -> Path:
         return self.data_dir / "incoming"
+
+    @property
+    def sources_dir(self) -> Path:
+        """The app's own decompiled source, one folder per analyzed APK."""
+        return self.data_dir / "sources"
+
+    @property
+    def work_dir(self) -> Path:
+        """Scratch space for raw decompiler output."""
+        return self.data_dir / "work"
 
 
 def load_settings(
@@ -47,4 +59,6 @@ def load_settings(
         apkeep_ini=apkeep_ini,
         source=env.get("APP_INTEL_SOURCE", "google-play"),
         delay=float(env.get("APP_INTEL_DELAY", 10)),
+        jadx=env.get("APP_INTEL_JADX", "jadx"),
+        jadx_threads=int(env.get("APP_INTEL_JADX_THREADS", 8)),
     )

@@ -1,15 +1,18 @@
-"""Command line for the pilot: `app-intel discover | acquire | status`."""
+"""Command line for the pilot: `app-intel discover | acquire | analyze | status`."""
 
 import argparse
+import shutil
 
 import psycopg
 
 from app_intel import db
 from app_intel.acquire import acquire
+from app_intel.analyze import analyze
 from app_intel.apkeep import ApkeepDownloader
 from app_intel.apkstore import ApkStore
 from app_intel.applist import read_app_list
 from app_intel.discover import discover
+from app_intel.jadx import JadxDecompiler
 from app_intel.playstore import fetch_listing
 from app_intel.settings import Settings, load_settings
 
@@ -52,6 +55,23 @@ def _acquire(conn: psycopg.Connection, settings: Settings) -> int:
     return 1 if result.failed else 0
 
 
+def _analyze(conn: psycopg.Connection, settings: Settings) -> int:
+    # On Windows the launcher is jadx.bat, which is only found by a PATH lookup.
+    decompiler = JadxDecompiler(
+        shutil.which(settings.jadx) or settings.jadx, threads=settings.jadx_threads
+    )
+    result = analyze(
+        conn, decompiler, ApkStore(settings.apks_dir), settings.sources_dir, settings.work_dir
+    )
+    for package, version in result.analyzed:
+        print(f"analyzed: {package} {version}")
+    for package, error in result.failed.items():
+        print(f"failed: {package}: {error}")
+    if not result.analyzed and not result.failed:
+        print("Nothing to analyze.")
+    return 1 if result.failed else 0
+
+
 def _size(size: int | None) -> str:
     if size is None:
         return ""
@@ -68,21 +88,29 @@ def _size(size: int | None) -> str:
 def _status(conn: psycopg.Connection, settings: Settings) -> int:
     rows = conn.execute(
         """
-        SELECT package, version_name, status, apk_size FROM app_versions
-        ORDER BY package, id
+        SELECT v.package, v.version_name, v.status, v.apk_size, a.status, a.app_classes
+        FROM app_versions v
+        LEFT JOIN analyses a ON a.version_id = v.id
+        ORDER BY v.package, v.id
         """
     ).fetchall()
     if not rows:
         print("No apps yet. Run: app-intel discover")
         return 0
-    for package, version, status, size in rows:
-        print(f"{package:<40} {version:<18} {status:<9} {_size(size)}".rstrip())
+    for package, version, status, size, analysis, app_classes in rows:
+        detail = ""
+        if analysis == "done":
+            status, detail = "analyzed", f"{app_classes} app classes"
+        elif analysis == "failed":
+            status = "analysis-failed"
+        print(f"{package:<40} {version:<18} {status:<15} {_size(size):<10} {detail}".rstrip())
     return 0
 
 
 COMMANDS = {
     "discover": (_discover, "Look up each app in the list and queue versions not seen before"),
     "acquire": (_acquire, "Download the APK of every queued version"),
+    "analyze": (_analyze, "Decompile every downloaded APK and store its facts"),
     "status": (_status, "Show every known version and where it stands"),
 }
 
