@@ -4,9 +4,39 @@ Crawl Android apps every month, decompile them, store each app's source code,
 and let analysts ask an LLM how any app implements something. Answers point to
 the exact source location (`file:line`).
 
-**Status:** design phase. The next step is a pilot.
+**Status:** pilot in progress. Discover and Acquire work end to end; Analyze is next.
 **Full design:** [`docs/system-design.html`](docs/system-design.html), with the
 architecture diagram, technologies, capacity estimates and risks.
+
+## Running the pilot
+
+Needs Python 3.12+ with [uv](https://docs.astral.sh/uv/), a local PostgreSQL,
+and [apkeep](https://github.com/EFForg/apkeep) on the PATH.
+
+```
+uv sync
+uv run app-intel discover   # look up each app in apps.txt, queue versions not seen before
+uv run app-intel acquire    # download queued versions, store each APK under its sha256
+uv run app-intel status     # list every known version and where it stands
+uv run pytest               # tests; they use a separate app_intel_test database
+```
+
+- `apps.txt` lists the apps to follow, one Google Play package name per line.
+- The pilot downloads APKs itself instead of using manual APK files as first
+  planned. Downloads go through apkeep, from Google Play by default or from
+  the APKPure mirror with `APP_INTEL_SOURCE=apk-pure`.
+- Google Play needs an apkeep credentials file. It is kept outside the
+  repository, by default at `%LOCALAPPDATA%\app-intel\secrets\apkeep.ini`.
+- APKs are stored in `data/apks/`, which git ignores.
+- All settings and their `APP_INTEL_*` variables are in
+  `src/app_intel/settings.py`.
+
+| Stage | State |
+|---|---|
+| Discover | Working |
+| Acquire | Working |
+| Analyze | Next |
+| Facts store, Deep index, Ask | Not started |
 
 ## What we're building
 

@@ -1,0 +1,2 @@
+# Apps the pilot follows: one Google Play package name per line.
+org.thoughtcrime.securesms   # Signal: open source, so answers can be checked against public code

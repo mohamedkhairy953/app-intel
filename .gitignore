@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 *.apk
 *.xapk
+.venv/
+.pytest_cache/
+# pilot data: downloaded APKs, decompiled source
+data/

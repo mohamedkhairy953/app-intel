@@ -1,0 +1,50 @@
+from pathlib import Path
+
+from app_intel.settings import load_settings
+
+PROJECT = Path("D:/work/app-intel")
+
+
+def test_defaults_point_at_the_local_pilot_setup():
+    settings = load_settings(env={}, project_dir=PROJECT)
+
+    assert settings.database_url == "postgresql://postgres@localhost:5432/app_intel"
+    assert settings.app_list == PROJECT / "apps.txt"
+    assert settings.apks_dir == PROJECT / "data" / "apks"
+    assert settings.incoming_dir == PROJECT / "data" / "incoming"
+    assert settings.apkeep == "apkeep"
+    assert settings.source == "google-play"
+    assert settings.delay == 10
+
+
+def test_the_credentials_file_defaults_to_the_private_folder_outside_the_project():
+    settings = load_settings(
+        env={"LOCALAPPDATA": "C:/Users/someone/AppData/Local"}, project_dir=PROJECT
+    )
+
+    assert settings.apkeep_ini == Path(
+        "C:/Users/someone/AppData/Local/app-intel/secrets/apkeep.ini"
+    )
+
+
+def test_environment_variables_override_the_defaults():
+    settings = load_settings(
+        env={
+            "APP_INTEL_DB": "postgresql://postgres@localhost:5432/other",
+            "APP_INTEL_DATA": "E:/pilot-data",
+            "APP_INTEL_APPS": "E:/lists/chat-apps.txt",
+            "APP_INTEL_APKEEP": "C:/tools/apkeep.exe",
+            "APP_INTEL_APKEEP_INI": "C:/keys/play.ini",
+            "APP_INTEL_SOURCE": "apk-pure",
+            "APP_INTEL_DELAY": "2.5",
+        },
+        project_dir=PROJECT,
+    )
+
+    assert settings.database_url == "postgresql://postgres@localhost:5432/other"
+    assert settings.apks_dir == Path("E:/pilot-data/apks")
+    assert settings.app_list == Path("E:/lists/chat-apps.txt")
+    assert settings.apkeep == "C:/tools/apkeep.exe"
+    assert settings.apkeep_ini == Path("C:/keys/play.ini")
+    assert settings.source == "apk-pure"
+    assert settings.delay == 2.5

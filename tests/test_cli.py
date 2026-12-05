@@ -1,0 +1,138 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from app_intel import cli
+from app_intel.acquire import DownloadError
+from app_intel.playstore import StoreListing
+from conftest import TEST_DB_URL
+
+
+@pytest.fixture
+def project(conn, tmp_path, monkeypatch):
+    """A project folder with an app list, pointed at the test database."""
+    (tmp_path / "apps.txt").write_text("com.example.app\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("APP_INTEL_DB", TEST_DB_URL)
+    monkeypatch.setenv("APP_INTEL_DELAY", "0")
+    monkeypatch.setenv("APP_INTEL_SOURCE", "apk-pure")
+    for name in ("APP_INTEL_DATA", "APP_INTEL_APPS"):
+        monkeypatch.delenv(name, raising=False)
+    return tmp_path
+
+
+@pytest.fixture
+def fake_store(monkeypatch):
+    def fetch(package):
+        return StoreListing(
+            package=package,
+            title="Example",
+            developer="Example Ltd",
+            category="Tools",
+            installs=5000,
+            rating=4.5,
+            version_name="1.0",
+            updated_at=datetime(2026, 11, 1, tzinfo=timezone.utc),
+        )
+
+    monkeypatch.setattr(cli, "fetch_listing", fetch)
+
+
+@pytest.fixture
+def fake_apkeep(monkeypatch):
+    class Downloader:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def download(self, package, dest_dir):
+            if package == "com.broken":
+                raise DownloadError("com.broken is not available")
+            path = dest_dir / f"{package}.apk"
+            path.write_bytes(b"apk")
+            return path
+
+    monkeypatch.setattr(cli, "ApkeepDownloader", Downloader)
+
+
+def test_discover_reports_new_versions(project, fake_store, capsys):
+    exit_code = cli.main(["discover"])
+
+    assert exit_code == 0
+    assert "new version: com.example.app 1.0" in capsys.readouterr().out
+
+
+def test_discover_says_when_nothing_changed(project, fake_store, capsys):
+    cli.main(["discover"])
+    capsys.readouterr()
+
+    cli.main(["discover"])
+
+    assert "No new versions" in capsys.readouterr().out
+
+
+def test_discover_reports_apps_it_could_not_look_up_and_fails(project, monkeypatch, capsys):
+    def fetch(package):
+        raise LookupError("App not found")
+
+    monkeypatch.setattr(cli, "fetch_listing", fetch)
+
+    exit_code = cli.main(["discover"])
+
+    assert exit_code == 1
+    assert "could not look up com.example.app: LookupError: App not found" in capsys.readouterr().out
+
+
+def test_discover_explains_a_missing_app_list(project, fake_store, capsys):
+    (project / "apps.txt").unlink()
+
+    exit_code = cli.main(["discover"])
+
+    assert exit_code == 2
+    out = capsys.readouterr().out
+    assert "App list not found" in out
+    assert "one package name per line" in out
+
+
+def test_acquire_downloads_what_discover_queued(project, fake_store, fake_apkeep, capsys):
+    cli.main(["discover"])
+    capsys.readouterr()
+
+    exit_code = cli.main(["acquire"])
+
+    assert exit_code == 0
+    assert "acquired: com.example.app 1.0" in capsys.readouterr().out
+    assert len(list((project / "data" / "apks").rglob("*.apk"))) == 1
+
+
+def test_acquire_reports_failures_and_fails(project, fake_store, fake_apkeep, capsys):
+    (project / "apps.txt").write_text("com.broken\n", encoding="utf-8")
+    cli.main(["discover"])
+    capsys.readouterr()
+
+    exit_code = cli.main(["acquire"])
+
+    assert exit_code == 1
+    assert "failed: com.broken: com.broken is not available" in capsys.readouterr().out
+
+
+def test_acquire_says_when_the_queue_is_empty(project, fake_apkeep, capsys):
+    cli.main(["acquire"])
+
+    assert "Nothing to download" in capsys.readouterr().out
+
+
+def test_status_lists_each_version_and_its_state(project, fake_store, fake_apkeep, capsys):
+    cli.main(["discover"])
+    cli.main(["acquire"])
+    capsys.readouterr()
+
+    cli.main(["status"])
+
+    line = next(l for l in capsys.readouterr().out.splitlines() if "com.example.app" in l)
+    assert line.split() == ["com.example.app", "1.0", "acquired", "3", "B"]
+
+
+def test_status_on_an_empty_catalog_points_to_discover(project, capsys):
+    cli.main(["status"])
+
+    assert "No apps yet. Run: app-intel discover" in capsys.readouterr().out
