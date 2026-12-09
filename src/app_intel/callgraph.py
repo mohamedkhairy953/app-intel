@@ -8,6 +8,22 @@ import psycopg
 from app_intel import db
 
 _ANON_OR_LAMBDA_RE = re.compile(r"\$\d+$|\$\$ExternalSyntheticLambda")
+_JADX_RENAMED_PREFIX_RE = re.compile(r"^C\d*$")
+
+
+def _is_anon_or_inlined(node: "MethodNode") -> bool:
+    """Return True for `$1`/lambda classes and R8-repackaged classes inlined into another file."""
+    if _ANON_OR_LAMBDA_RE.search(node.class_name):
+        return True
+    if not node.file or "$" in node.class_name:
+        return False
+    stem = node.file.rsplit("/", 1)[-1].removesuffix(".java")
+    simple = node.class_name.rsplit(".", 1)[-1]
+    if stem == simple:
+        return False
+    if stem.endswith(simple) and _JADX_RENAMED_PREFIX_RE.match(stem[: -len(simple)]):
+        return False
+    return True
 
 
 class CallGraphError(Exception):
@@ -93,6 +109,27 @@ def _parse_query(query: str) -> tuple[str | None, str, str | None]:
     return None, head, desc
 
 
+def _class_candidates(class_part: str) -> list[str]:
+    bases = [class_part]
+    if class_part.startswith("defpackage."):
+        bases.append(class_part.removeprefix("defpackage."))
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for base in bases:
+        for cand in [base]:
+            if cand not in seen:
+                seen.add(cand)
+                candidates.append(cand)
+        dollar_cand = base
+        while "." in dollar_cand:
+            h, _, t = dollar_cand.rpartition(".")
+            dollar_cand = f"{h}${t}"
+            if dollar_cand not in seen:
+                seen.add(dollar_cand)
+                candidates.append(dollar_cand)
+    return candidates
+
+
 def _resolve_methods_for_version(
     conn: psycopg.Connection, version_id: int, query: str, limit: int = 50
 ) -> list[MethodNode]:
@@ -114,13 +151,9 @@ def _resolve_methods_for_version(
         params.append(limit)
         return [_row_to_node(r) for r in conn.execute(sql + order_limit, params).fetchall()]
 
-    # Try exact class_name first (or dotted inner class converted to '$').
-    candidates = [class_part]
-    dollar_cand = class_part
-    while "." in dollar_cand:
-        h, _, t = dollar_cand.rpartition(".")
-        dollar_cand = f"{h}${t}"
-        candidates.append(dollar_cand)
+    # Try exact class_name first (including dotted inner classes converted to '$'
+    # and jadx's synthetic `defpackage.` prefix stripped for default-package classes).
+    candidates = _class_candidates(class_part)
 
     for exact_cls in candidates:
         params = [version_id, method_name, exact_cls]
@@ -390,48 +423,12 @@ def _collect_inferred_callers(
     next_frontier: list[MethodNode],
     limit: int,
 ) -> str:
-    # 1. Override / supertype dispatch
-    if node.method_name not in ("<init>", "<clinit>"):
-        ancestors = _ancestor_classes(conn, version_id, node.class_name)
-        if ancestors:
-            override_rows = conn.execute(
-                """
-                SELECT sm.class_name AS supertype,
-                       m.id, m.class_name, m.method_name, m.descriptor,
-                       m.is_app, m.has_code, m.file, m.line,
-                       e.invoke_kinds, e.call_count
-                FROM methods sm
-                JOIN call_edges e ON e.version_id = sm.version_id AND e.callee_id = sm.id
-                JOIN methods m ON m.id = e.caller_id
-                WHERE sm.version_id = %s
-                  AND sm.class_name = ANY(%s)
-                  AND sm.method_name = %s
-                  AND sm.descriptor = %s
-                ORDER BY m.is_app DESC, m.class_name, m.method_name, m.descriptor
-                """,
-                (version_id, ancestors, node.method_name, node.descriptor),
-            ).fetchall()
-            for row in override_rows:
-                caller = _row_to_node(row[1:9])
-                if caller.id in visited:
-                    continue
-                visited.add(caller.id)
-                if len(hops) >= limit:
-                    return "truncated"
-                hops.append(
-                    CallHop(
-                        method=caller,
-                        depth=level,
-                        via="override",
-                        via_detail=row[0],
-                        invoke_kinds=tuple(row[9]),
-                        call_count=row[10],
-                    )
-                )
-                next_frontier.append(caller)
+    if node.method_name in ("<init>", "<clinit>"):
+        return "ok"
 
-    # 2. Anonymous / lambda creation site (`<init>` callers)
-    if _ANON_OR_LAMBDA_RE.search(node.class_name):
+    # 1. Anonymous / lambda / R8-inlined creation site (`<init>` callers) first,
+    #    so specific creation sites are not drowned out by generic interface callers.
+    if _is_anon_or_inlined(node):
         creation_rows = conn.execute(
             """
             SELECT m.id, m.class_name, m.method_name, m.descriptor,
@@ -462,6 +459,45 @@ def _collect_inferred_callers(
                     via_detail=node.class_name,
                     invoke_kinds=tuple(row[8]),
                     call_count=row[9],
+                )
+            )
+            next_frontier.append(caller)
+
+    # 2. Override / supertype dispatch
+    ancestors = _ancestor_classes(conn, version_id, node.class_name)
+    if ancestors:
+        override_rows = conn.execute(
+            """
+            SELECT sm.class_name AS supertype,
+                   m.id, m.class_name, m.method_name, m.descriptor,
+                   m.is_app, m.has_code, m.file, m.line,
+                   e.invoke_kinds, e.call_count
+            FROM methods sm
+            JOIN call_edges e ON e.version_id = sm.version_id AND e.callee_id = sm.id
+            JOIN methods m ON m.id = e.caller_id
+            WHERE sm.version_id = %s
+              AND sm.class_name = ANY(%s)
+              AND sm.method_name = %s
+              AND sm.descriptor = %s
+            ORDER BY m.is_app DESC, m.class_name, m.method_name, m.descriptor
+            """,
+            (version_id, ancestors, node.method_name, node.descriptor),
+        ).fetchall()
+        for row in override_rows:
+            caller = _row_to_node(row[1:9])
+            if caller.id in visited:
+                continue
+            visited.add(caller.id)
+            if len(hops) >= limit:
+                return "truncated"
+            hops.append(
+                CallHop(
+                    method=caller,
+                    depth=level,
+                    via="override",
+                    via_detail=row[0],
+                    invoke_kinds=tuple(row[9]),
+                    call_count=row[10],
                 )
             )
             next_frontier.append(caller)

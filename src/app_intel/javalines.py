@@ -51,13 +51,52 @@ def resolve_from_class(raw: str, dex_classes: set[str]) -> str:
     """Resolve a jadx `// from class:` name against known DEX class names."""
     if raw in dex_classes:
         return raw
-    candidate = raw
-    while "." in candidate:
-        head, _, tail = candidate.rpartition(".")
-        candidate = f"{head}${tail}"
-        if candidate in dex_classes:
-            return candidate
+    candidates = [raw]
+    if raw.startswith("defpackage."):
+        stripped = raw.removeprefix("defpackage.")
+        if stripped in dex_classes:
+            return stripped
+        candidates.append(stripped)
+    for base in candidates:
+        candidate = base
+        while "." in candidate:
+            head, _, tail = candidate.rpartition(".")
+            candidate = f"{head}${tail}"
+            if candidate in dex_classes:
+                return candidate
     return raw
+
+
+_PRIM_TYPES = {
+    "V": "void",
+    "Z": "boolean",
+    "B": "byte",
+    "S": "short",
+    "C": "char",
+    "I": "int",
+    "J": "long",
+    "F": "float",
+    "D": "double",
+}
+
+
+def _parse_descriptor_type(desc: str, idx: int) -> tuple[str | None, int]:
+    n = len(desc)
+    dims = 0
+    while idx < n and desc[idx] == "[":
+        dims += 1
+        idx += 1
+    if idx >= n:
+        return None, n
+    ch = desc[idx]
+    if ch in _PRIM_TYPES:
+        return _PRIM_TYPES[ch] + "[]" * dims, idx + 1
+    if ch == "L":
+        end = desc.index(";", idx)
+        internal = desc[idx + 1 : end]
+        simple = internal.rsplit("/", 1)[-1].rsplit("$", 1)[-1]
+        return simple + "[]" * dims, end + 1
+    return None, idx + 1
 
 
 def descriptor_param_types(descriptor: str) -> tuple[str, ...]:
@@ -68,38 +107,22 @@ def descriptor_param_types(descriptor: str) -> tuple[str, ...]:
     result: list[str] = []
     idx = 0
     n = len(params_part)
-    prim = {
-        "Z": "boolean",
-        "B": "byte",
-        "S": "short",
-        "C": "char",
-        "I": "int",
-        "J": "long",
-        "F": "float",
-        "D": "double",
-    }
     while idx < n:
-        dims = 0
-        while idx < n and params_part[idx] == "[":
-            dims += 1
-            idx += 1
-        if idx >= n:
-            break
-        ch = params_part[idx]
-        if ch in prim:
-            base = prim[ch]
-            idx += 1
-        elif ch == "L":
-            end = params_part.index(";", idx)
-            internal = params_part[idx + 1 : end]
-            simple = internal.rsplit("/", 1)[-1].rsplit("$", 1)[-1]
-            base = simple
-            idx = end + 1
-        else:
-            idx += 1
-            continue
-        result.append(base + "[]" * dims)
+        parsed, idx = _parse_descriptor_type(params_part, idx)
+        if parsed is not None:
+            result.append(parsed)
     return tuple(result)
+
+
+def descriptor_return_type(descriptor: str) -> str:
+    """Extract simple Java return type name from a JVM/DEX method descriptor."""
+    if ")" not in descriptor:
+        return ""
+    ret_part = descriptor[descriptor.index(")") + 1 :]
+    if not ret_part:
+        return ""
+    parsed, _ = _parse_descriptor_type(ret_part, 0)
+    return parsed or ""
 
 
 def resolve_class_file(
@@ -125,11 +148,21 @@ def map_method_locations(
 ) -> dict[MethodKey, SourceLocation]:
     """Scan Java files in `source_dir` and map each app DEX method to `(file, line)`."""
     source_dir = Path(source_dir)
+    # jadx places default-package DEX classes under `defpackage/` with `package defpackage;`.
+    strip_defpackage = not any(c.startswith("defpackage.") for c in dex_classes)
+
+    exact_with_ret: dict[tuple[str, str, tuple[str, ...], str], tuple[str, int]] = {}
     exact_lines: dict[tuple[str, str, tuple[str, ...]], tuple[str, int]] = {}
-    arity_lines: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, int]]] = defaultdict(list)
+    arity_lines: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, str, int]]] = defaultdict(list)
+    alias_with_ret: dict[tuple[str, str, tuple[str, ...], str], tuple[str, int]] = {}
     alias_exact: dict[tuple[str, str, tuple[str, ...]], tuple[str, int]] = {}
-    alias_arity: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, int]]] = defaultdict(list)
-    file_by_class: dict[str, str] = dict(class_files) if class_files else {}
+    alias_arity: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, str, int]]] = defaultdict(list)
+    file_by_class: dict[str, str] = {}
+    if class_files:
+        for cls_name, rel_file in class_files.items():
+            file_by_class[cls_name] = rel_file
+            if strip_defpackage and cls_name.startswith("defpackage."):
+                file_by_class.setdefault(cls_name.removeprefix("defpackage."), rel_file)
     class_decl_lines: dict[str, tuple[str, int]] = {}
     static_field_lines: dict[str, tuple[str, int]] = {}
     class_init_lines: dict[str, list[tuple[str, int]]] = defaultdict(list)
@@ -143,16 +176,23 @@ def map_method_locations(
         )
         for path in java_files:
             rel = path.relative_to(source_dir).as_posix()
-            top_class = ".".join(path.relative_to(source_dir).with_suffix("").parts)
+            parts = path.relative_to(source_dir).with_suffix("").parts
+            if strip_defpackage and parts and parts[0] == "defpackage":
+                top_class = ".".join(parts[1:])
+            else:
+                top_class = ".".join(parts)
             file_by_class.setdefault(top_class, rel)
             text = path.read_text(encoding="utf-8", errors="replace")
             _scan_java_file(
                 text,
                 rel,
                 dex_classes,
+                strip_defpackage,
                 file_by_class,
+                exact_with_ret,
                 exact_lines,
                 arity_lines,
+                alias_with_ret,
                 alias_exact,
                 alias_arity,
                 class_decl_lines,
@@ -170,12 +210,25 @@ def map_method_locations(
             continue
 
         param_types = descriptor_param_types(m.descriptor)
+        return_type = descriptor_return_type(m.descriptor)
         hit = _lookup_method_line(
-            m.class_name, m.method_name, param_types, exact_lines, arity_lines
+            m.class_name,
+            m.method_name,
+            param_types,
+            return_type,
+            exact_with_ret,
+            exact_lines,
+            arity_lines,
         )
         if hit is None:
             hit = _lookup_method_line(
-                m.class_name, m.method_name, param_types, alias_exact, alias_arity
+                m.class_name,
+                m.method_name,
+                param_types,
+                return_type,
+                alias_with_ret,
+                alias_exact,
+                alias_arity,
             )
         if hit is not None:
             locations[key] = SourceLocation(hit[0], hit[1])
@@ -186,12 +239,24 @@ def map_method_locations(
             # that jadx omits from the Java constructor signature.
             if "$" in m.class_name and len(param_types) >= 1:
                 hit = _lookup_method_line(
-                    m.class_name, "<init>", param_types[1:], exact_lines, arity_lines
+                    m.class_name,
+                    "<init>",
+                    param_types[1:],
+                    "void",
+                    exact_with_ret,
+                    exact_lines,
+                    arity_lines,
                 )
             # Enum constructors have synthetic `(String name, int ordinal)` leading params in DEX.
             if hit is None and len(param_types) >= 2 and param_types[:2] == ("String", "int"):
                 hit = _lookup_method_line(
-                    m.class_name, "<init>", param_types[2:], exact_lines, arity_lines
+                    m.class_name,
+                    "<init>",
+                    param_types[2:],
+                    "void",
+                    exact_with_ret,
+                    exact_lines,
+                    arity_lines,
                 )
             # Inline anonymous/lambda classes capture outer/local variables in DEX `<init>`;
             # map directly to the `{ // from class:` creation line.
@@ -229,9 +294,16 @@ def _lookup_method_line(
     class_name: str,
     method_name: str,
     param_types: tuple[str, ...],
+    return_type: str,
+    exact_with_ret: dict[tuple[str, str, tuple[str, ...], str], tuple[str, int]],
     exact_lines: dict[tuple[str, str, tuple[str, ...]], tuple[str, int]],
-    arity_lines: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, int]]],
+    arity_lines: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, str, int]]],
 ) -> tuple[str, int] | None:
+    if return_type:
+        hit = exact_with_ret.get((class_name, method_name, param_types, return_type))
+        if hit is not None:
+            return hit
+
     hit = exact_lines.get((class_name, method_name, param_types))
     if hit is not None:
         return hit
@@ -240,14 +312,15 @@ def _lookup_method_line(
     if not candidates:
         return None
     if len(candidates) == 1:
-        _, file_path, line_num = candidates[0]
+        _, _, file_path, line_num = candidates[0]
         return file_path, line_num
-    # Multiple same-arity overloads: pick best type overlap (handles erased generics).
+    # Multiple same-arity overloads: pick best type overlap (handles erased generics & return overloads).
     best = max(
         candidates,
-        key=lambda item: sum(a == b for a, b in zip(item[0], param_types)),
+        key=lambda item: sum(a == b for a, b in zip(item[0], param_types))
+        + (1 if return_type and item[1] == return_type else 0),
     )
-    return best[1], best[2]
+    return best[2], best[3]
 
 
 _TOKEN_RE = re.compile(
@@ -287,11 +360,14 @@ def _scan_java_file(
     text: str,
     rel_path: str,
     dex_classes: set[str],
+    strip_defpackage: bool,
     file_by_class: dict[str, str],
+    exact_with_ret: dict[tuple[str, str, tuple[str, ...], str], tuple[str, int]],
     exact_lines: dict[tuple[str, str, tuple[str, ...]], tuple[str, int]],
-    arity_lines: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, int]]],
+    arity_lines: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, str, int]]],
+    alias_with_ret: dict[tuple[str, str, tuple[str, ...], str], tuple[str, int]],
     alias_exact: dict[tuple[str, str, tuple[str, ...]], tuple[str, int]],
-    alias_arity: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, int]]],
+    alias_arity: dict[tuple[str, str, int], list[tuple[tuple[str, ...], str, str, int]]],
     class_decl_lines: dict[str, tuple[str, int]],
     static_field_lines: dict[str, tuple[str, int]],
     class_init_lines: dict[str, list[tuple[str, int]]],
@@ -300,6 +376,8 @@ def _scan_java_file(
 ) -> None:
     pkg_match = _PACKAGE_RE.search(text)
     package = pkg_match.group(1) if pkg_match else ""
+    if strip_defpackage and package == "defpackage":
+        package = ""
 
     scopes: list[_Scope] = []
     header_parts: list[str] = []
@@ -343,13 +421,18 @@ def _scan_java_file(
         m_name: str,
         alias_name: str | None,
         p_types: tuple[str, ...],
+        ret_type: str,
         sig_line: int,
     ) -> None:
+        if ret_type:
+            exact_with_ret.setdefault((dex_cls, m_name, p_types, ret_type), (rel_path, sig_line))
         exact_lines.setdefault((dex_cls, m_name, p_types), (rel_path, sig_line))
-        arity_lines[(dex_cls, m_name, len(p_types))].append((p_types, rel_path, sig_line))
+        arity_lines[(dex_cls, m_name, len(p_types))].append((p_types, ret_type, rel_path, sig_line))
         if alias_name and alias_name != m_name:
+            if ret_type:
+                alias_with_ret.setdefault((dex_cls, alias_name, p_types, ret_type), (rel_path, sig_line))
             alias_exact.setdefault((dex_cls, alias_name, p_types), (rel_path, sig_line))
-            alias_arity[(dex_cls, alias_name, len(p_types))].append((p_types, rel_path, sig_line))
+            alias_arity[(dex_cls, alias_name, len(p_types))].append((p_types, ret_type, rel_path, sig_line))
 
     n_text = len(text)
     for match in _TOKEN_RE.finditer(text):
@@ -400,8 +483,9 @@ def _scan_java_file(
                 file_by_class.setdefault(anon_dex, rel_path)
                 anon_classes.add(anon_dex)
                 class_decl_lines.setdefault(anon_dex, (rel_path, tok_line))
+                exact_with_ret.setdefault((anon_dex, "<init>", (), "void"), (rel_path, tok_line))
                 exact_lines.setdefault((anon_dex, "<init>", ()), (rel_path, tok_line))
-                arity_lines[(anon_dex, "<init>", 0)].append(((), rel_path, tok_line))
+                arity_lines[(anon_dex, "<init>", 0)].append(((), "void", rel_path, tok_line))
                 scopes.append(
                     _Scope("class", dex_class=anon_dex, java_name=anon_dex.rsplit("$", 1)[-1])
                 )
@@ -439,10 +523,12 @@ def _scan_java_file(
                         header, cls_scope.java_name or "", pending_renamed
                     )
                     if method_sig is not None:
-                        m_name, alias_name, p_types, offset_lines = method_sig
+                        m_name, alias_name, p_types, ret_type, offset_lines = method_sig
                         sig_line = start_line + offset_lines
                         assert cls_scope.dex_class is not None
-                        record_method(cls_scope.dex_class, m_name, alias_name, p_types, sig_line)
+                        record_method(
+                            cls_scope.dex_class, m_name, alias_name, p_types, ret_type, sig_line
+                        )
                         if m_name == "<init>":
                             class_init_lines[cls_scope.dex_class].append((rel_path, sig_line))
                         scopes.append(_Scope("method"))
@@ -474,9 +560,11 @@ def _scan_java_file(
                         header, cls_scope.java_name or "", pending_renamed
                     )
                     if method_sig is not None:
-                        m_name, alias_name, p_types, offset_lines = method_sig
+                        m_name, alias_name, p_types, ret_type, offset_lines = method_sig
                         sig_line = start_line + offset_lines
-                        record_method(cls_scope.dex_class, m_name, alias_name, p_types, sig_line)
+                        record_method(
+                            cls_scope.dex_class, m_name, alias_name, p_types, ret_type, sig_line
+                        )
             pending_renamed = None
             continue
 
@@ -513,15 +601,24 @@ def _strip_leading_annotations(header: str) -> tuple[str, int]:
     return header[idx:], skipped
 
 
+def _simplify_java_type(type_part: str) -> str:
+    dims = ""
+    while type_part.endswith("[]"):
+        dims += "[]"
+        type_part = type_part[:-2]
+    simple = type_part.rsplit(".", 1)[-1].rsplit("$", 1)[-1]
+    return simple + dims
+
+
 def _parse_method_header(
     raw_header: str, class_java_name: str, pending_renamed: str | None
-) -> tuple[str, str | None, tuple[str, ...], int] | None:
+) -> tuple[str, str | None, tuple[str, ...], str, int] | None:
     stripped_ann, skipped_lines = _strip_leading_annotations(raw_header)
     header = stripped_ann.strip()
     if not header:
         return None
     if header == "static":
-        return ("<clinit>", None, (), skipped_lines)
+        return ("<clinit>", None, (), "void", skipped_lines)
     if "=" in header:
         return None
 
@@ -558,15 +655,17 @@ def _parse_method_header(
     if java_method_name == class_java_name and not prefix_tokens:
         dex_method_name = "<init>"
         alias_name = None
+        ret_type = "void"
     elif not prefix_tokens:
         # Constructor of a class whose simple name wasn't matched, or not a method.
         return None
     else:
         dex_method_name = pending_renamed or java_method_name
         alias_name = java_method_name if pending_renamed else None
+        ret_type = _simplify_java_type("".join(prefix_tokens))
 
     name_line_offset = skipped_lines + stripped_ann[: m_name_match.start()].count("\n")
-    return dex_method_name, alias_name, _parse_java_params(params_raw), name_line_offset
+    return dex_method_name, alias_name, _parse_java_params(params_raw), ret_type, name_line_offset
 
 
 def _strip_generics(text: str) -> str:

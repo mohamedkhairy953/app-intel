@@ -131,7 +131,11 @@ def _search(conn: psycopg.Connection, settings: Settings, args: argparse.Namespa
 def _format_hop(hop: CallHop) -> str:
     m = hop.method
     indent = "  " * (hop.depth - 1)
-    loc = f"{m.file}:{m.line}" if m.file and m.line else (m.file or "<external>")
+    loc = (
+        f"{m.file}:{m.line}"
+        if m.file and m.line
+        else (m.file or ("<no source>" if m.is_app else "<external>"))
+    )
     if hop.via == "override":
         tag = f" [via override of {hop.via_detail}]"
     elif hop.via == "creation":

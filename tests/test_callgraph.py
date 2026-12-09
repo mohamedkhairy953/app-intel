@@ -113,7 +113,7 @@ def test_find_callers_follows_inferred_override_and_creation_hops_at_every_level
     summary = [(h.method.class_name, h.method.method_name, h.depth, h.via, h.via_detail) for h in res.hops]
     assert summary == [
         ("com.example.app.Host$1", "run", 1, "direct", None),
-        ("com.example.app.Host", "launch", 2, "override", "com.example.app.Runnable"),
+        ("com.example.app.Host", "launch", 2, "creation", "com.example.app.Host$1"),
         ("com.example.app.EntryPoint", "onStart", 3, "direct", None),
     ]
 
@@ -121,6 +121,67 @@ def test_find_callers_follows_inferred_override_and_creation_hops_at_every_level
     ov = find_callers(conn, "com.example.app", "ImplHandler.handle", depth=1)
     assert [(h.method.method_name, h.via, h.via_detail) for h in ov.hops] == [
         ("dispatch", "override", "com.example.app.BaseHandler")
+    ]
+
+
+def test_find_callers_handles_defpackage_and_r8_inlined_callbacks(conn):
+    _seed_graph(conn)
+    vid = conn.execute("SELECT id FROM app_versions WHERE package = 'com.example.app'").fetchone()[0]
+
+    for row in [
+        (vid, "hxv", "java.lang.Object", ["com.example.app.Runnable"], True),
+        (vid, "if", "java.lang.Object", ["com.example.app.Runnable"], True),
+    ]:
+        conn.execute(
+            "INSERT INTO dex_classes (version_id, class_name, superclass, interfaces, is_app) VALUES (%s, %s, %s, %s, %s)",
+            row,
+        )
+
+    ids = {}
+    for cls, name, desc, f, line in [
+        ("hxv", "<init>", "(Lcom/example/app/Host;)V", "com/example/app/Host.java", 60),
+        ("hxv", "run", "()V", "com/example/app/Host.java", 62),
+        ("if", "<init>", "()V", "defpackage/C0001if.java", 3),
+        ("if", "run", "()V", "defpackage/C0001if.java", 4),
+    ]:
+        ids[(cls, name)] = conn.execute(
+            """
+            INSERT INTO methods (version_id, class_name, method_name, descriptor, has_code, is_app, file, line)
+            VALUES (%s, %s, %s, %s, true, true, %s, %s)
+            RETURNING id
+            """,
+            (vid, cls, name, desc, f, line),
+        ).fetchone()[0]
+
+    entry_id = conn.execute(
+        "SELECT id FROM methods WHERE version_id = %s AND class_name = 'com.example.app.EntryPoint' AND method_name = 'onStart'",
+        (vid,),
+    ).fetchone()[0]
+    conn.execute(
+        "INSERT INTO call_edges (version_id, caller_id, callee_id, invoke_kinds, call_count) VALUES (%s, %s, %s, %s, 1)",
+        (vid, entry_id, ids[("hxv", "<init>")], ["direct"]),
+    )
+    conn.execute(
+        "INSERT INTO call_edges (version_id, caller_id, callee_id, invoke_kinds, call_count) VALUES (%s, %s, %s, %s, 1)",
+        (vid, entry_id, ids[("if", "<init>")], ["direct"]),
+    )
+    conn.commit()
+
+    # Both bare `hxv.run` and jadx-style `defpackage.hxv.run` resolve.
+    assert len(find_methods(conn, "com.example.app", "hxv.run")) == 1
+    assert len(find_methods(conn, "com.example.app", "defpackage.hxv.run")) == 1
+
+    # R8-repackaged inlined callback `hxv` prioritizes creation site before generic Runnable override.
+    res = find_callers(conn, "com.example.app", "defpackage.hxv.run", depth=1)
+    assert [(h.method.class_name, h.method.method_name, h.via, h.via_detail) for h in res.hops] == [
+        ("com.example.app.EntryPoint", "onStart", "creation", "hxv"),
+        ("com.example.app.Host", "launch", "override", "com.example.app.Runnable"),
+    ]
+
+    # Jadx keyword-renamed class `if` in `C0001if.java` is NOT misclassified as an inlined anonymous class.
+    kw_res = find_callers(conn, "com.example.app", "if.run", depth=1)
+    assert [(h.method.class_name, h.method.method_name, h.via, h.via_detail) for h in kw_res.hops] == [
+        ("com.example.app.Host", "launch", "override", "com.example.app.Runnable"),
     ]
 
 

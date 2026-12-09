@@ -141,5 +141,6 @@ CREATE TABLE IF NOT EXISTS call_edges (
     PRIMARY KEY (version_id, caller_id, callee_id)
 );
 
-CREATE INDEX IF NOT EXISTS call_edges_callee_idx ON call_edges (version_id, callee_id);
-
+CREATE INDEX IF NOT EXISTS call_edges_callee_idx    ON call_edges (version_id, callee_id);
+CREATE INDEX IF NOT EXISTS call_edges_caller_id_idx ON call_edges (caller_id);
+CREATE INDEX IF NOT EXISTS call_edges_callee_id_idx ON call_edges (callee_id);

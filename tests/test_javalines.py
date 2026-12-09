@@ -185,3 +185,67 @@ def test_kotlin_metadata_inner_enum_and_inlined_init_clinit(tmp_path):
     assert locs[("com.example.KotlinModel$Kind", "values", "()[Lcom/example/KotlinModel$Kind;")].line == 20
     assert locs[("com.example.KotlinModel$Kind", "valueOf", "(Ljava/lang/String;)Lcom/example/KotlinModel$Kind;")].line == 20
 
+
+def test_maps_r8_defpackage_classes_keyword_renames_and_return_type_overloads(tmp_path):
+    (tmp_path / "defpackage").mkdir()
+    (tmp_path / "defpackage" / "aa.java").write_text(
+        "package defpackage;\n"
+        "public final class aa {\n"
+        "    public aa(Throwable th) {}\n"
+        "    public void b() {\n"
+        "        Runnable r = new Runnable() { // from class: aub\n"
+        "            public void run() {}\n"
+        "        };\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "defpackage" / "C0001if.java").write_text(
+        "package defpackage;\n"
+        "/* JADX INFO: renamed from: if, reason: invalid class name */\n"
+        "public final class C0001if {\n"
+        "    public int a() { return 1; }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "defpackage" / "a$$ExternalSyntheticApiModelOutline0.java").write_text(
+        "package defpackage;\n"
+        "public final /* synthetic */ class a$$ExternalSyntheticApiModelOutline0 {\n"
+        "    public static /* bridge */ /* synthetic */ IDNA.Error m(Object obj) { return null; }\n"
+        "    /* JADX INFO: renamed from: m, reason: collision with other method in class */\n"
+        "    public static /* bridge */ /* synthetic */ LocaleList m3m(Object obj) { return null; }\n"
+        "    /* JADX INFO: renamed from: m, reason: collision with other method in class */\n"
+        "    public static /* bridge */ /* synthetic */ Consumer m12m(Object obj) { return null; }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    dex_classes = {"aa", "aub", "if", "a$$ExternalSyntheticApiModelOutline0"}
+    assert resolve_from_class("defpackage.aub", dex_classes) == "aub"
+
+    methods = [
+        DexMethod("aa", "<init>", "(Ljava/lang/Throwable;)V", True, True),
+        DexMethod("aa", "b", "()V", True, True),
+        DexMethod("aub", "<init>", "(Laa;)V", True, True),
+        DexMethod("aub", "run", "()V", True, True),
+        DexMethod("if", "a", "()I", True, True),
+        DexMethod("a$$ExternalSyntheticApiModelOutline0", "m", "(Ljava/lang/Object;)Landroid/icu/text/IDNA$Error;", True, True),
+        DexMethod("a$$ExternalSyntheticApiModelOutline0", "m", "(Ljava/lang/Object;)Landroid/os/LocaleList;", True, True),
+        DexMethod("a$$ExternalSyntheticApiModelOutline0", "m", "(Ljava/lang/Object;)Ljava/util/function/Consumer;", True, True),
+    ]
+
+    locs = map_method_locations(
+        tmp_path,
+        methods,
+        dex_classes,
+        class_files={"defpackage.aa": "defpackage/aa.java"},
+    )
+
+    assert (locs[("aa", "<init>", "(Ljava/lang/Throwable;)V")].file, locs[("aa", "<init>", "(Ljava/lang/Throwable;)V")].line) == ("defpackage/aa.java", 3)
+    assert locs[("aa", "b", "()V")].line == 4
+    assert (locs[("aub", "<init>", "(Laa;)V")].file, locs[("aub", "<init>", "(Laa;)V")].line) == ("defpackage/aa.java", 5)
+    assert locs[("aub", "run", "()V")].line == 6
+    assert (locs[("if", "a", "()I")].file, locs[("if", "a", "()I")].line) == ("defpackage/C0001if.java", 4)
+    assert locs[("a$$ExternalSyntheticApiModelOutline0", "m", "(Ljava/lang/Object;)Landroid/icu/text/IDNA$Error;")].line == 3
+    assert locs[("a$$ExternalSyntheticApiModelOutline0", "m", "(Ljava/lang/Object;)Landroid/os/LocaleList;")].line == 5
+    assert locs[("a$$ExternalSyntheticApiModelOutline0", "m", "(Ljava/lang/Object;)Ljava/util/function/Consumer;")].line == 7
