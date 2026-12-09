@@ -17,6 +17,7 @@ class Settings:
     delay: float
     jadx: str
     jadx_threads: int
+    rg: str = "rg"
 
     @property
     def apks_dir(self) -> Path:
@@ -61,4 +62,5 @@ def load_settings(
         delay=float(env.get("APP_INTEL_DELAY", 10)),
         jadx=env.get("APP_INTEL_JADX", "jadx"),
         jadx_threads=int(env.get("APP_INTEL_JADX_THREADS", 8)),
+        rg=env.get("APP_INTEL_RG", "rg"),
     )

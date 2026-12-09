@@ -94,3 +94,52 @@ CREATE TABLE IF NOT EXISTS classes (
     file       text NOT NULL,
     PRIMARY KEY (version_id, name)
 );
+
+-- Tier 2: Deep index state and DEX call graph.
+CREATE TABLE IF NOT EXISTS deep_indexes (
+    version_id         bigint PRIMARY KEY REFERENCES app_versions (id) ON DELETE CASCADE,
+    status             text NOT NULL CHECK (status IN ('done', 'failed')),
+    error              text,
+    indexed_at         timestamptz NOT NULL DEFAULT now(),
+    methods_count      integer,
+    edges_count        integer,
+    code_methods_count integer,
+    mapped_lines_count integer
+);
+
+CREATE TABLE IF NOT EXISTS dex_classes (
+    version_id bigint NOT NULL REFERENCES app_versions (id) ON DELETE CASCADE,
+    class_name text NOT NULL,
+    superclass text,
+    interfaces text[] NOT NULL DEFAULT '{}',
+    is_app     boolean NOT NULL,
+    PRIMARY KEY (version_id, class_name)
+);
+
+CREATE TABLE IF NOT EXISTS methods (
+    id          bigserial PRIMARY KEY,
+    version_id  bigint NOT NULL REFERENCES app_versions (id) ON DELETE CASCADE,
+    class_name  text NOT NULL,
+    method_name text NOT NULL,
+    descriptor  text NOT NULL,
+    has_code    boolean NOT NULL DEFAULT false,
+    is_app      boolean NOT NULL,
+    file        text,
+    line        integer,
+    UNIQUE (version_id, class_name, method_name, descriptor)
+);
+
+CREATE INDEX IF NOT EXISTS methods_lookup_idx ON methods (version_id, class_name, method_name);
+CREATE INDEX IF NOT EXISTS methods_name_idx   ON methods (version_id, method_name);
+
+CREATE TABLE IF NOT EXISTS call_edges (
+    version_id   bigint NOT NULL REFERENCES app_versions (id) ON DELETE CASCADE,
+    caller_id    bigint NOT NULL REFERENCES methods (id) ON DELETE CASCADE,
+    callee_id    bigint NOT NULL REFERENCES methods (id) ON DELETE CASCADE,
+    invoke_kinds text[] NOT NULL,
+    call_count   integer NOT NULL DEFAULT 1,
+    PRIMARY KEY (version_id, caller_id, callee_id)
+);
+
+CREATE INDEX IF NOT EXISTS call_edges_callee_idx ON call_edges (version_id, callee_id);
+

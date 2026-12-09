@@ -22,18 +22,24 @@ def test_analyze_defaults():
 
     assert settings.jadx == "jadx"
     assert settings.jadx_threads == 8
+    assert settings.rg == "rg"
     assert settings.sources_dir == PROJECT / "data" / "sources"
     assert settings.work_dir == PROJECT / "data" / "work"
 
 
 def test_analyze_settings_can_be_overridden():
     settings = load_settings(
-        env={"APP_INTEL_JADX": "C:/tools/jadx/bin/jadx.bat", "APP_INTEL_JADX_THREADS": "12"},
+        env={
+            "APP_INTEL_JADX": "C:/tools/jadx/bin/jadx.bat",
+            "APP_INTEL_JADX_THREADS": "12",
+            "APP_INTEL_RG": "C:/tools/rg.exe",
+        },
         project_dir=PROJECT,
     )
 
     assert settings.jadx == "C:/tools/jadx/bin/jadx.bat"
     assert settings.jadx_threads == 12
+    assert settings.rg == "C:/tools/rg.exe"
 
 
 def test_the_credentials_file_defaults_to_the_private_folder_outside_the_project():

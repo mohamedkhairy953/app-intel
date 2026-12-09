@@ -1,4 +1,4 @@
-"""Command line for the pilot: `app-intel discover | acquire | analyze | status`."""
+"""Command line for the pilot: `app-intel discover | acquire | analyze | index | search | callers | callees | status`."""
 
 import argparse
 import shutil
@@ -11,13 +11,17 @@ from app_intel.analyze import analyze
 from app_intel.apkeep import ApkeepDownloader
 from app_intel.apkstore import ApkStore
 from app_intel.applist import read_app_list
+from app_intel.callgraph import CallGraphError, CallHop, find_callees, find_callers
+from app_intel.dex import DexCallGraphExtractor
 from app_intel.discover import discover
+from app_intel.index import DeepIndexError, build_deep_index
 from app_intel.jadx import JadxDecompiler
 from app_intel.playstore import fetch_listing
+from app_intel.search import RipgrepSearcher, SearchError, search_code
 from app_intel.settings import Settings, load_settings
 
 
-def _discover(conn: psycopg.Connection, settings: Settings) -> int:
+def _discover(conn: psycopg.Connection, settings: Settings, _args: argparse.Namespace) -> int:
     try:
         packages = read_app_list(settings.app_list)
     except FileNotFoundError:
@@ -35,7 +39,7 @@ def _discover(conn: psycopg.Connection, settings: Settings) -> int:
     return 1 if result.errors else 0
 
 
-def _acquire(conn: psycopg.Connection, settings: Settings) -> int:
+def _acquire(conn: psycopg.Connection, settings: Settings, _args: argparse.Namespace) -> int:
     downloader = ApkeepDownloader(
         settings.apkeep, source=settings.source, ini=settings.apkeep_ini
     )
@@ -55,7 +59,7 @@ def _acquire(conn: psycopg.Connection, settings: Settings) -> int:
     return 1 if result.failed else 0
 
 
-def _analyze(conn: psycopg.Connection, settings: Settings) -> int:
+def _analyze(conn: psycopg.Connection, settings: Settings, _args: argparse.Namespace) -> int:
     # On Windows the launcher is jadx.bat, which is only found by a PATH lookup.
     decompiler = JadxDecompiler(
         shutil.which(settings.jadx) or settings.jadx, threads=settings.jadx_threads
@@ -72,6 +76,118 @@ def _analyze(conn: psycopg.Connection, settings: Settings) -> int:
     return 1 if result.failed else 0
 
 
+def _index(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace) -> int:
+    extractor = DexCallGraphExtractor()
+    try:
+        result = build_deep_index(
+            conn,
+            ApkStore(settings.apks_dir),
+            settings.sources_dir,
+            extractor,
+            package=args.package,
+            force=args.force,
+        )
+    except DeepIndexError as exc:
+        print(exc)
+        return 1
+
+    for package, version in result.indexed:
+        print(f"indexed: {package} {version}")
+    for package, error in result.failed.items():
+        print(f"failed: {package}: {error}")
+    if not result.indexed and not result.failed:
+        print("Nothing to index.")
+    return 1 if result.failed else 0
+
+
+def _search(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace) -> int:
+    searcher = RipgrepSearcher(shutil.which(settings.rg) or settings.rg)
+    try:
+        result = search_code(
+            conn,
+            settings.sources_dir,
+            searcher,
+            args.package,
+            args.pattern,
+            version_name=args.version,
+            ignore_case=args.ignore_case,
+            fixed_strings=args.fixed_strings,
+            glob=args.glob,
+            limit=args.limit,
+        )
+    except SearchError as exc:
+        print(exc)
+        return 1
+
+    for match in result.matches:
+        print(f"{match.file}:{match.line}: {match.text}")
+    if not result.matches:
+        print("No matches.")
+    elif result.truncated:
+        print(f"... truncated at {args.limit} matches")
+    return 0
+
+
+def _format_hop(hop: CallHop) -> str:
+    m = hop.method
+    indent = "  " * (hop.depth - 1)
+    loc = f"{m.file}:{m.line}" if m.file and m.line else (m.file or "<external>")
+    if hop.via == "override":
+        tag = f" [via override of {hop.via_detail}]"
+    elif hop.via == "creation":
+        tag = f" [via creation of {hop.via_detail}]"
+    else:
+        tag = ""
+    kinds = ",".join(hop.invoke_kinds)
+    return f"{indent}{m.class_name}.{m.method_name}{m.descriptor}  ({loc})  [{kinds} x{hop.call_count}]{tag}"
+
+
+def _callers(conn: psycopg.Connection, _settings: Settings, args: argparse.Namespace) -> int:
+    try:
+        result = find_callers(
+            conn,
+            args.package,
+            args.target,
+            version_name=args.version,
+            depth=args.depth,
+            limit=args.limit,
+        )
+    except CallGraphError as exc:
+        print(exc)
+        return 1
+
+    for hop in result.hops:
+        print(_format_hop(hop))
+    if result.note:
+        print(result.note)
+    elif result.truncated:
+        print(f"... truncated at {args.limit} callers")
+    return 0
+
+
+def _callees(conn: psycopg.Connection, _settings: Settings, args: argparse.Namespace) -> int:
+    try:
+        result = find_callees(
+            conn,
+            args.package,
+            args.target,
+            version_name=args.version,
+            depth=args.depth,
+            limit=args.limit,
+        )
+    except CallGraphError as exc:
+        print(exc)
+        return 1
+
+    for hop in result.hops:
+        print(_format_hop(hop))
+    if not result.hops:
+        print("No callees.")
+    elif result.truncated:
+        print(f"... truncated at {args.limit} callees")
+    return 0
+
+
 def _size(size: int | None) -> str:
     if size is None:
         return ""
@@ -85,21 +201,47 @@ def _size(size: int | None) -> str:
     raise AssertionError("unreachable")
 
 
-def _status(conn: psycopg.Connection, settings: Settings) -> int:
+def _status(conn: psycopg.Connection, _settings: Settings, _args: argparse.Namespace) -> int:
     rows = conn.execute(
         """
-        SELECT v.package, v.version_name, v.status, v.apk_size, a.status, a.app_classes
+        SELECT v.package, v.version_name, v.status, v.apk_size,
+               a.status, a.app_classes,
+               d.status, d.methods_count, d.edges_count,
+               d.code_methods_count, d.mapped_lines_count
         FROM app_versions v
         LEFT JOIN analyses a ON a.version_id = v.id
+        LEFT JOIN deep_indexes d ON d.version_id = v.id
         ORDER BY v.package, v.id
         """
     ).fetchall()
     if not rows:
         print("No apps yet. Run: app-intel discover")
         return 0
-    for package, version, status, size, analysis, app_classes in rows:
+    for (
+        package,
+        version,
+        status,
+        size,
+        analysis,
+        app_classes,
+        deep_status,
+        methods_count,
+        edges_count,
+        code_methods_count,
+        mapped_lines_count,
+    ) in rows:
         detail = ""
-        if analysis == "done":
+        if deep_status == "done":
+            status = "indexed"
+            cov = (
+                f", {100 * mapped_lines_count / code_methods_count:.1f}% lines"
+                if code_methods_count
+                else ""
+            )
+            detail = f"{app_classes} app classes ({methods_count} methods, {edges_count} edges{cov})"
+        elif deep_status == "failed":
+            status = "index-failed"
+        elif analysis == "done":
             status, detail = "analyzed", f"{app_classes} app classes"
         elif analysis == "failed":
             status = "analysis-failed"
@@ -107,23 +249,63 @@ def _status(conn: psycopg.Connection, settings: Settings) -> int:
     return 0
 
 
-COMMANDS = {
-    "discover": (_discover, "Look up each app in the list and queue versions not seen before"),
-    "acquire": (_acquire, "Download the APK of every queued version"),
-    "analyze": (_analyze, "Decompile every downloaded APK and store its facts"),
-    "status": (_status, "Show every known version and where it stands"),
-}
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="app-intel", description=__doc__)
+    subcommands = parser.add_subparsers(dest="command", required=True)
+
+    p = subcommands.add_parser(
+        "discover", help="Look up each app in the list and queue versions not seen before"
+    )
+    p.set_defaults(handler=_discover)
+
+    p = subcommands.add_parser("acquire", help="Download the APK of every queued version")
+    p.set_defaults(handler=_acquire)
+
+    p = subcommands.add_parser("analyze", help="Decompile every downloaded APK and store its facts")
+    p.set_defaults(handler=_analyze)
+
+    p = subcommands.add_parser(
+        "index", help="Build the Tier 2 deep index (call graph & line map) for analyzed APKs"
+    )
+    p.add_argument("package", nargs="?", help="Optional package name to index")
+    p.add_argument("--force", action="store_true", help="Re-index versions that are already indexed")
+    p.set_defaults(handler=_index)
+
+    p = subcommands.add_parser("search", help="Search an app's decompiled source with ripgrep")
+    p.add_argument("package", help="Google Play package name")
+    p.add_argument("pattern", help="Regex or literal pattern")
+    p.add_argument("--version", help="Specific version_name (defaults to latest analyzed)")
+    p.add_argument("-i", "--ignore-case", action="store_true", help="Case-insensitive match")
+    p.add_argument("-F", "--fixed-strings", action="store_true", help="Treat pattern as literal text")
+    p.add_argument("--glob", help="Include/exclude file glob passed to ripgrep")
+    p.add_argument("--limit", type=int, default=100, help="Maximum matches to return")
+    p.set_defaults(handler=_search)
+
+    for cmd_name, handler, help_text in (
+        ("callers", _callers, "Find callers of a method in the indexed call graph"),
+        ("callees", _callees, "Find methods called by a method in the indexed call graph"),
+    ):
+        p = subcommands.add_parser(cmd_name, help=help_text)
+        p.add_argument("package", help="Google Play package name")
+        p.add_argument("target", help="Method query (pkg.Cls.method(Desc), Cls.method, or method)")
+        p.add_argument("--version", help="Specific version_name (defaults to latest analyzed)")
+        p.add_argument("--depth", type=int, default=1, help="Traversal depth")
+        p.add_argument("--limit", type=int, default=50, help="Maximum hops to return")
+        p.set_defaults(handler=handler)
+
+    p = subcommands.add_parser("status", help="Show every known version and where it stands")
+    p.set_defaults(handler=_status)
+
+    return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="app-intel", description=__doc__)
-    subcommands = parser.add_subparsers(dest="command", required=True)
-    for name, (_, help_text) in COMMANDS.items():
-        subcommands.add_parser(name, help=help_text)
+    parser = _build_parser()
     args = parser.parse_args(argv)
 
     settings = load_settings()
     with psycopg.connect(settings.database_url) as conn:
         db.init(conn)
         conn.commit()
-        return COMMANDS[args.command][0](conn, settings)
+        return args.handler(conn, settings, args)
+

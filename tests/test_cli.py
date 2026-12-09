@@ -212,3 +212,69 @@ def test_status_on_an_empty_catalog_points_to_discover(project, capsys):
     cli.main(["status"])
 
     assert "No apps yet. Run: app-intel discover" in capsys.readouterr().out
+
+
+def test_search_runs_ripgrep_on_analyzed_source(project, fake_store, fake_apkeep, fake_jadx, capsys):
+    cli.main(["discover"])
+    cli.main(["acquire"])
+    cli.main(["analyze"])
+    capsys.readouterr()
+
+    exit_code = cli.main(["search", "com.example.app", "Main"])
+
+    assert exit_code == 0
+    assert "com/example/app/Main.java:1: class Main {}" in capsys.readouterr().out
+
+
+def test_index_callers_callees_and_status(project, fake_store, monkeypatch, capsys):
+    import shutil
+    import zipfile
+    from pathlib import Path
+
+    fixture_dex = Path(__file__).parent / "fixtures" / "sample.dex"
+    fixture_src = Path(__file__).parent / "fixtures" / "dex_sample"
+
+    class SampleDownloader:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def download(self, package, dest_dir):
+            path = dest_dir / f"{package}.apk"
+            with zipfile.ZipFile(path, "w") as zf:
+                zf.writestr("classes.dex", fixture_dex.read_bytes())
+            return path
+
+    class SampleDecompiler:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def decompile(self, apk, out_dir):
+            shutil.copytree(fixture_src, out_dir / "sources", dirs_exist_ok=True)
+            (out_dir / "resources").mkdir(parents=True, exist_ok=True)
+            (out_dir / "resources" / "AndroidManifest.xml").write_text(MANIFEST, encoding="utf-8")
+            return Decompiled(out_dir / "sources", out_dir / "resources", errors=0)
+
+    monkeypatch.setattr(cli, "ApkeepDownloader", SampleDownloader)
+    monkeypatch.setattr(cli, "JadxDecompiler", SampleDecompiler)
+
+    cli.main(["discover"])
+    cli.main(["acquire"])
+    cli.main(["analyze"])
+    capsys.readouterr()
+
+    assert cli.main(["index", "com.example.app"]) == 0
+    assert "indexed: com.example.app 1.0" in capsys.readouterr().out
+
+    assert cli.main(["callees", "com.example.app", "SampleApp.execute"]) == 0
+    callees_out = capsys.readouterr().out
+    assert "okhttp3.FakeClient.fetch" in callees_out
+    assert "SampleApp.switchBranch" in callees_out
+
+    assert cli.main(["callers", "com.example.app", "SampleApp.switchBranch"]) == 0
+    callers_out = capsys.readouterr().out
+    assert "com.example.sample.SampleApp.execute" in callers_out
+
+    assert cli.main(["status"]) == 0
+    status_out = capsys.readouterr().out
+    assert "indexed" in status_out
+

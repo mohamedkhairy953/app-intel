@@ -4,23 +4,28 @@ Crawl Android apps every month, decompile them, store each app's source code,
 and let analysts ask an LLM how any app implements something. Answers point to
 the exact source location (`file:line`).
 
-**Status:** pilot in progress. Discover, Acquire and Analyze work end to end; the deep index is next.
+**Status:** pilot in progress. Discover, Acquire, Analyze, code search and the call graph work end to end; LLM summaries, embeddings and Ask are next.
 **Full design:** [`docs/system-design.html`](docs/system-design.html), with the
 architecture diagram, technologies, capacity estimates and risks.
 
 ## Running the pilot
 
 Needs Python 3.12+ with [uv](https://docs.astral.sh/uv/), a local PostgreSQL,
-Java 11+, and [apkeep](https://github.com/EFForg/apkeep) and
-[jadx](https://github.com/skylot/jadx) on the PATH.
+Java 11+, and [apkeep](https://github.com/EFForg/apkeep),
+[jadx](https://github.com/skylot/jadx), and
+[ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) on the PATH.
 
 ```
 uv sync
-uv run app-intel discover   # look up each app in apps.txt, queue versions not seen before
-uv run app-intel acquire    # download queued versions, store each APK under its sha256
-uv run app-intel analyze    # decompile each APK, keep the app's own source, store its facts
-uv run app-intel status     # list every known version and where it stands
-uv run pytest               # tests; they use a separate app_intel_test database
+uv run app-intel discover                            # look up each app in apps.txt, queue versions not seen before
+uv run app-intel acquire                             # download queued versions, store each APK under its sha256
+uv run app-intel analyze                             # decompile each APK, keep the app's own source, store its facts
+uv run app-intel index [package]                     # build the Tier 2 DEX call graph and Java file:line map
+uv run app-intel search <package> <pattern>          # ripgrep the app's decompiled source
+uv run app-intel callers <package> <target>          # find static callers (with inferred override/creation hops)
+uv run app-intel callees <package> <target>          # find static callees
+uv run app-intel status                              # list every known version and where it stands
+uv run pytest                                        # tests; they use a separate app_intel_test database
 ```
 
 - `apps.txt` lists the apps to follow, one Google Play package name per line.
@@ -35,15 +40,19 @@ uv run pytest               # tests; they use a separate app_intel_test database
   to `data/sources/<first 16 hex of the APK sha256>/`.
 - Facts go to PostgreSQL: `analyses` (version code, SDK levels, class counts),
   `permissions`, `components`, `sdks`, `urls`, `strings` and `classes`.
-- All settings and their `APP_INTEL_*` variables are in
-  `src/app_intel/settings.py`.
+- Deep indexing parses `classes*.dex` directly and stores the class hierarchy,
+  methods (with Java `file:line` locations), and call edges in `dex_classes`,
+  `methods`, `call_edges`, and `deep_indexes`.
+- All settings and their `APP_INTEL_*` variables (including `APP_INTEL_RG`) are
+  in `src/app_intel/settings.py`.
 
 | Stage | State |
 |---|---|
 | Discover | Working |
 | Acquire | Working |
 | Analyze, with facts in PostgreSQL | Working |
-| Deep index, Ask | Not started |
+| Deep index — code search & call graph | Working |
+| Deep index — summaries & embeddings, Ask | Not started |
 
 ## What we're building
 
