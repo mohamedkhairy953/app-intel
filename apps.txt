@@ -1,2 +1,13 @@
 # Apps the pilot follows: one Google Play package name per line.
-org.thoughtcrime.securesms   # Signal: open source, so answers can be checked against public code
+
+# Open source: answers can be checked against public code.
+org.thoughtcrime.securesms   # Signal
+org.wikipedia                # Wikipedia (Kotlin)
+org.telegram.messenger       # Telegram (large Java codebase)
+com.fsck.k9                  # K-9 Mail / Thunderbird
+im.vector.app                # Element (Matrix chat)
+
+# Closed source, obfuscated: the hard case for search and summaries.
+com.google.android.keep                  # Google Keep (R8, defpackage)
+com.google.android.apps.authenticator2   # Google Authenticator (small, obfuscated)
+com.duolingo                             # Duolingo (large commercial app)

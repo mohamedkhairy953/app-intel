@@ -144,3 +144,15 @@ CREATE TABLE IF NOT EXISTS call_edges (
 CREATE INDEX IF NOT EXISTS call_edges_callee_idx    ON call_edges (version_id, callee_id);
 CREATE INDEX IF NOT EXISTS call_edges_caller_id_idx ON call_edges (caller_id);
 CREATE INDEX IF NOT EXISTS call_edges_callee_id_idx ON call_edges (callee_id);
+
+-- Tracked LLM API usage for hard local spend caps across ask, eval, summarize, and embed.
+CREATE TABLE IF NOT EXISTS llm_usage (
+    id                 bigserial PRIMARY KEY,
+    created_at         timestamptz NOT NULL DEFAULT now(),
+    kind               text NOT NULL,
+    package            text,
+    model              text NOT NULL,
+    input_tokens       integer NOT NULL DEFAULT 0,
+    output_tokens      integer NOT NULL DEFAULT 0,
+    estimated_cost_usd double precision NOT NULL DEFAULT 0
+);

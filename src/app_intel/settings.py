@@ -18,6 +18,20 @@ class Settings:
     jadx: str
     jadx_threads: int
     rg: str = "rg"
+    gemini_api_key: str | None = None
+    gemini_key_file: Path | None = None
+    ask_model: str = "gemini-2.5-flash"
+    escalate_model: str = "gemini-2.5-pro"
+    budget_usd: float | None = 15.0
+
+    def resolve_gemini_api_key(self) -> str | None:
+        """Return the Gemini API key from env or the private secrets file."""
+        if self.gemini_api_key:
+            return self.gemini_api_key.strip() or None
+        if self.gemini_key_file and self.gemini_key_file.is_file():
+            key = self.gemini_key_file.read_text(encoding="utf-8").strip()
+            return key or None
+        return None
 
     @property
     def apks_dir(self) -> Path:
@@ -52,6 +66,16 @@ def load_settings(
     else:
         apkeep_ini = None
 
+    if "APP_INTEL_GEMINI_KEY_FILE" in env:
+        gemini_key_file = Path(env["APP_INTEL_GEMINI_KEY_FILE"])
+    elif "LOCALAPPDATA" in env:
+        gemini_key_file = Path(env["LOCALAPPDATA"]) / "app-intel" / "secrets" / "gemini.key"
+    else:
+        gemini_key_file = None
+
+    raw_budget = env.get("APP_INTEL_BUDGET_USD", "15.0").strip().lower()
+    budget_usd = None if raw_budget in ("", "none", "off", "unlimited") else float(raw_budget)
+
     return Settings(
         database_url=env.get("APP_INTEL_DB", "postgresql://postgres@localhost:5432/app_intel"),
         data_dir=Path(env.get("APP_INTEL_DATA", project_dir / "data")),
@@ -63,4 +87,9 @@ def load_settings(
         jadx=env.get("APP_INTEL_JADX", "jadx"),
         jadx_threads=int(env.get("APP_INTEL_JADX_THREADS", 8)),
         rg=env.get("APP_INTEL_RG", "rg"),
+        gemini_api_key=env.get("APP_INTEL_GEMINI_API_KEY") or env.get("GEMINI_API_KEY"),
+        gemini_key_file=gemini_key_file,
+        ask_model=env.get("APP_INTEL_ASK_MODEL", "gemini-2.5-flash"),
+        escalate_model=env.get("APP_INTEL_ESCALATE_MODEL", "gemini-2.5-pro"),
+        budget_usd=budget_usd,
     )

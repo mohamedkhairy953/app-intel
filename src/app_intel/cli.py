@@ -1,7 +1,8 @@
-"""Command line for the pilot: `app-intel discover | acquire | analyze | index | search | callers | callees | status`."""
+"""Command line for the pilot: `app-intel discover | acquire | analyze | index | search | callers | callees | ask | eval | status`."""
 
 import argparse
 import shutil
+from pathlib import Path
 
 import psycopg
 
@@ -11,9 +12,12 @@ from app_intel.analyze import analyze
 from app_intel.apkeep import ApkeepDownloader
 from app_intel.apkstore import ApkStore
 from app_intel.applist import read_app_list
+from app_intel.ask import AskError, GeminiAskModel, ask_app
+from app_intel.budget import BudgetExceededError, total_spend_usd
 from app_intel.callgraph import CallGraphError, CallHop, find_callees, find_callers
 from app_intel.dex import DexCallGraphExtractor
 from app_intel.discover import discover
+from app_intel.eval import load_questions, run_eval
 from app_intel.index import DeepIndexError, build_deep_index
 from app_intel.jadx import JadxDecompiler
 from app_intel.playstore import fetch_listing
@@ -192,6 +196,108 @@ def _callees(conn: psycopg.Connection, _settings: Settings, args: argparse.Names
     return 0
 
 
+def _ask(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace) -> int:
+    api_key = settings.resolve_gemini_api_key()
+    if not api_key:
+        print(
+            "Gemini API key not found. Set GEMINI_API_KEY or save it to "
+            f"{settings.gemini_key_file}"
+        )
+        return 2
+
+    searcher = RipgrepSearcher(shutil.which(settings.rg) or settings.rg)
+    model = GeminiAskModel(api_key)
+    escalate = None if args.no_escalate else (args.escalate_model or settings.escalate_model)
+    budget = settings.budget_usd if args.budget is None else args.budget
+    try:
+        result = ask_app(
+            conn,
+            settings.sources_dir,
+            searcher,
+            model,
+            args.package,
+            args.question,
+            version_name=args.version,
+            model_name=args.model or settings.ask_model,
+            escalate_model=escalate,
+            budget_usd=budget,
+        )
+    except (AskError, BudgetExceededError) as exc:
+        print(exc)
+        return 1
+
+    print(result.answer)
+    print()
+    esc_tag = " (escalated)" if result.escalated else ""
+    print(
+        f"[{result.model_used}{esc_tag} | {len(result.tool_calls)} tool calls | "
+        f"{result.citations.total} citations ({len(result.citations.verified)} verified, "
+        f"{len(result.citations.invalid)} invalid) | "
+        f"{result.input_tokens} in / {result.output_tokens} out | "
+        f"${result.estimated_cost_usd:.4f} | {result.elapsed_sec:.1f}s]"
+    )
+    for bad in result.citations.invalid:
+        print(f"  invalid citation: {bad.label} ({bad.reason})")
+    return 0 if not result.citations.invalid else 1
+
+
+def _eval(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace) -> int:
+    api_key = settings.resolve_gemini_api_key()
+    if not api_key:
+        print(
+            "Gemini API key not found. Set GEMINI_API_KEY or save it to "
+            f"{settings.gemini_key_file}"
+        )
+        return 2
+
+    questions_path = Path(args.file)
+    if not questions_path.is_file():
+        print(f"Eval file not found: {questions_path}")
+        return 2
+
+    questions = load_questions(questions_path)
+    if args.package:
+        questions = [q for q in questions if q.package == args.package]
+    if args.limit:
+        questions = questions[: args.limit]
+
+    searcher = RipgrepSearcher(shutil.which(settings.rg) or settings.rg)
+    model = GeminiAskModel(api_key)
+    escalate = None if args.no_escalate else (args.escalate_model or settings.escalate_model)
+    budget = settings.budget_usd if args.budget is None else args.budget
+    report = run_eval(
+        conn,
+        settings.sources_dir,
+        searcher,
+        model,
+        questions,
+        model_name=args.model or settings.ask_model,
+        escalate_model=escalate,
+        budget_usd=budget,
+    )
+
+    for case in report.cases:
+        status = "PASS" if case.passed else "FAIL"
+        if case.error:
+            print(f"[{status}] {case.question.id} ({case.question.package}): ERROR {case.error}")
+            continue
+        assert case.ask_result is not None
+        r = case.ask_result
+        print(
+            f"[{status}] {case.question.id} ({case.question.package}): "
+            f"cites={len(r.citations.verified)}/{r.citations.total} "
+            f"file={case.matched_expected_file} kw={case.matched_keywords} "
+            f"model={r.model_used} cost=${r.estimated_cost_usd:.4f}"
+        )
+    print(
+        f"\nScore: {report.passed}/{report.total} passed | "
+        f"citations valid: {report.citation_pass}/{report.total} | "
+        f"tokens: {report.total_input_tokens} in / {report.total_output_tokens} out | "
+        f"est. cost: ${report.total_cost_usd:.4f}"
+    )
+    return 0 if report.passed == report.total else 1
+
+
 def _size(size: int | None) -> str:
     if size is None:
         return ""
@@ -250,6 +356,10 @@ def _status(conn: psycopg.Connection, _settings: Settings, _args: argparse.Names
         elif analysis == "failed":
             status = "analysis-failed"
         print(f"{package:<40} {version:<18} {status:<15} {_size(size):<10} {detail}".rstrip())
+    spent = total_spend_usd(conn)
+    if spent > 0:
+        cap = f" / ${_settings.budget_usd:.2f} cap" if _settings.budget_usd is not None else ""
+        print(f"\nLLM spend: ${spent:.4f}{cap}")
     return 0
 
 
@@ -296,6 +406,26 @@ def _build_parser() -> argparse.ArgumentParser:
         p.add_argument("--depth", type=int, default=1, help="Traversal depth")
         p.add_argument("--limit", type=int, default=50, help="Maximum hops to return")
         p.set_defaults(handler=handler)
+
+    p = subcommands.add_parser("ask", help="Ask an LLM how an app implements something (with verified file:line citations)")
+    p.add_argument("package", help="Google Play package name")
+    p.add_argument("question", help="Question about the app's implementation")
+    p.add_argument("--version", help="Specific version_name (defaults to latest analyzed)")
+    p.add_argument("--model", help="Override primary Gemini model")
+    p.add_argument("--escalate-model", help="Override escalation Gemini model")
+    p.add_argument("--no-escalate", action="store_true", help="Disable automatic escalation on citation failure")
+    p.add_argument("--budget", type=float, help="Override hard cumulative LLM spend cap in USD")
+    p.set_defaults(handler=_ask)
+
+    p = subcommands.add_parser("eval", help="Run a ground-truth question set against `ask` and report score & cost")
+    p.add_argument("file", nargs="?", default="eval/questions.json", help="Path to JSON question set")
+    p.add_argument("--package", help="Filter to a single package name")
+    p.add_argument("--limit", type=int, help="Run only the first N questions")
+    p.add_argument("--model", help="Override primary Gemini model")
+    p.add_argument("--escalate-model", help="Override escalation Gemini model")
+    p.add_argument("--no-escalate", action="store_true", help="Disable automatic escalation")
+    p.add_argument("--budget", type=float, help="Override hard cumulative LLM spend cap in USD")
+    p.set_defaults(handler=_eval)
 
     p = subcommands.add_parser("status", help="Show every known version and where it stands")
     p.set_defaults(handler=_status)

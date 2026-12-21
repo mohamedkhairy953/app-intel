@@ -1,0 +1,145 @@
+{
+  "description": "Pilot ground-truth evaluation suite across 8 indexed Android apps (open-source, commercial, and R8-obfuscated).",
+  "questions": [
+    {
+      "id": "signal-01",
+      "package": "org.thoughtcrime.securesms",
+      "question": "Where does Signal configure its CDN hosts and Signal service network endpoints?",
+      "expected_files": ["BuildConfig.java", "SignalServiceNetworkAccess.java"],
+      "expected_keywords": ["cdn", "signal"]
+    },
+    {
+      "id": "signal-02",
+      "package": "org.thoughtcrime.securesms",
+      "question": "How does Signal integrate with Giphy for GIF search in the media keyboard?",
+      "expected_files": ["SignalGifKeyboardRepository.java"],
+      "expected_keywords": ["giphy"]
+    },
+    {
+      "id": "signal-03",
+      "package": "org.thoughtcrime.securesms",
+      "question": "How does Signal keep its WebSocket or background messaging connection alive?",
+      "expected_files": ["WebSocket", "MessageRetrieval", "Push"],
+      "expected_keywords": ["websocket"]
+    },
+    {
+      "id": "signal-04",
+      "package": "org.thoughtcrime.securesms",
+      "question": "Where does Signal handle Firebase push messaging (FCM) delivery?",
+      "expected_files": ["Fcm", "Firebase", "AndroidManifest.xml"],
+      "expected_keywords": ["firebase"]
+    },
+    {
+      "id": "signal-05",
+      "package": "org.thoughtcrime.securesms",
+      "question": "How does Signal track backup creation progress or backup failure state?",
+      "expected_files": ["BackupCreationProgress.java", "BackupFailureState.java"],
+      "expected_keywords": ["backup"]
+    },
+    {
+      "id": "signal-06",
+      "package": "org.thoughtcrime.securesms",
+      "question": "What permissions does Signal declare in AndroidManifest.xml for calls and notifications?",
+      "expected_files": ["AndroidManifest.xml"],
+      "expected_keywords": ["permission"]
+    },
+    {
+      "id": "wiki-01",
+      "package": "org.wikipedia",
+      "question": "How does the Wikipedia app configure hCaptcha via remote config?",
+      "expected_files": ["RemoteConfig"],
+      "expected_keywords": ["hcaptcha"]
+    },
+    {
+      "id": "wiki-02",
+      "package": "org.wikipedia",
+      "question": "What background services or WorkManager jobs does Wikipedia declare in its manifest?",
+      "expected_files": ["AndroidManifest.xml"],
+      "expected_keywords": ["service"]
+    },
+    {
+      "id": "wiki-03",
+      "package": "org.wikipedia",
+      "question": "How does Wikipedia display map attribution for MapLibre/Mapbox?",
+      "expected_files": ["Attribution"],
+      "expected_keywords": ["mapbox"]
+    },
+    {
+      "id": "telegram-01",
+      "package": "org.telegram.messenger",
+      "question": "What background services and receivers does Telegram declare in AndroidManifest.xml?",
+      "expected_files": ["AndroidManifest.xml"],
+      "expected_keywords": ["service"]
+    },
+    {
+      "id": "telegram-02",
+      "package": "org.telegram.messenger",
+      "question": "How does Telegram manage its local SQLite database or message storage?",
+      "expected_files": ["MessagesStorage.java", "SQLite"],
+      "expected_keywords": ["storage"]
+    },
+    {
+      "id": "telegram-03",
+      "package": "org.telegram.messenger",
+      "question": "Where does Telegram handle push notifications or FCM registration?",
+      "expected_files": ["PushListener", "GcmPushListenerService", "Firebase"],
+      "expected_keywords": ["push"]
+    },
+    {
+      "id": "k9-01",
+      "package": "com.fsck.k9",
+      "question": "How does K-9 Mail implement IMAP push or mail sync?",
+      "expected_files": ["Imap", "Push", "Sync"],
+      "expected_keywords": ["imap"]
+    },
+    {
+      "id": "k9-02",
+      "package": "com.fsck.k9",
+      "question": "What permissions and exported components does K-9 Mail declare in AndroidManifest.xml?",
+      "expected_files": ["AndroidManifest.xml"],
+      "expected_keywords": ["permission"]
+    },
+    {
+      "id": "element-01",
+      "package": "im.vector.app",
+      "question": "How does Element (Matrix) handle push notifications or background sync?",
+      "expected_files": ["Push", "Sync", "Notification"],
+      "expected_keywords": ["sync"]
+    },
+    {
+      "id": "element-02",
+      "package": "im.vector.app",
+      "question": "Where does Element implement end-to-end encryption or key backup?",
+      "expected_files": ["Crypto", "Backup", "Key"],
+      "expected_keywords": ["key"]
+    },
+    {
+      "id": "auth-01",
+      "package": "com.google.android.apps.authenticator2",
+      "question": "How does Google Authenticator generate TOTP or HOTP one-time passcodes?",
+      "expected_files": ["Otp", "Totp", "Passcode", "Counter"],
+      "expected_keywords": ["otp"]
+    },
+    {
+      "id": "duolingo-01",
+      "package": "com.duolingo",
+      "question": "Where does Duolingo define its API origin URLs (production, staging, and China endpoints)?",
+      "expected_files": ["ApiOrigin.java"],
+      "expected_keywords": ["duolingo"]
+    },
+    {
+      "id": "duolingo-02",
+      "package": "com.duolingo",
+      "question": "How does Duolingo persist queued network requests locally?",
+      "expected_files": ["QueuedRequestDatabase"],
+      "expected_keywords": ["database"]
+    },
+    {
+      "id": "keep-01",
+      "package": "com.google.android.keep",
+      "question": "What services and exported components does Google Keep declare in AndroidManifest.xml?",
+      "expected_files": ["AndroidManifest.xml"],
+      "expected_keywords": ["keep"]
+    }
+  ]
+}
