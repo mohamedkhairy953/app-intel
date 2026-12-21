@@ -8,13 +8,20 @@ dependencies = [
     "google-genai>=3.9.0",
     "google-play-scraper>=1.2.7",
     "psycopg[binary]>=3.2",
+    "pyside6>=6.12.1",
 ]
 
 [project.scripts]
 app-intel = "app_intel.cli:main"
 
+[project.gui-scripts]
+app-intel-gui = "app_intel.gui.app:main"
+
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    "pytest-qt>=4.5.0",
+]
 
 [build-system]
 requires = ["hatchling"]
