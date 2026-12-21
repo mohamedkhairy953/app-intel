@@ -50,3 +50,20 @@ def resolve_version(
         )
     return AnalyzedVersion(*row)
 
+
+def list_analyzed_versions(conn: psycopg.Connection) -> dict[str, list[str]]:
+    """Map each package with a finished analysis to its version names, newest first."""
+    rows = conn.execute(
+        """
+        SELECT v.package, v.version_name
+        FROM app_versions v
+        JOIN analyses a ON a.version_id = v.id
+        WHERE a.status = 'done'
+        ORDER BY v.package, a.version_code DESC NULLS LAST, v.id DESC
+        """
+    ).fetchall()
+    catalog: dict[str, list[str]] = {}
+    for package, version_name in rows:
+        catalog.setdefault(package, []).append(version_name)
+    return catalog
+
