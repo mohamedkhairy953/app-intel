@@ -13,6 +13,7 @@ from app_intel.apkeep import ApkeepDownloader
 from app_intel.apkstore import ApkStore
 from app_intel.applist import read_app_list
 from app_intel.ask import AskError, GeminiAskModel, ask_app
+from app_intel.ask_runtime import MissingApiKeyError, build_ask_dependencies
 from app_intel.budget import BudgetExceededError, total_spend_usd
 from app_intel.callgraph import CallGraphError, CallHop, find_callees, find_callers
 from app_intel.dex import DexCallGraphExtractor
@@ -197,16 +198,12 @@ def _callees(conn: psycopg.Connection, _settings: Settings, args: argparse.Names
 
 
 def _ask(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace) -> int:
-    api_key = settings.resolve_gemini_api_key()
-    if not api_key:
-        print(
-            "Gemini API key not found. Set GEMINI_API_KEY or save it to "
-            f"{settings.gemini_key_file}"
-        )
+    try:
+        searcher, model = build_ask_dependencies(settings)
+    except MissingApiKeyError as exc:
+        print(exc)
         return 2
 
-    searcher = RipgrepSearcher(shutil.which(settings.rg) or settings.rg)
-    model = GeminiAskModel(api_key)
     escalate = None if args.no_escalate else (args.escalate_model or settings.escalate_model)
     budget = settings.budget_usd if args.budget is None else args.budget
     try:
