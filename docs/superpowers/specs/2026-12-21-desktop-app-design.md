@@ -22,7 +22,7 @@ PySide6 (Qt), in the existing Python project. The app calls
   carry context.
   - Verified citations are clickable and open a side pane showing that
     source file scrolled to the cited line.
-  - Invalid citations are shown, flagged in red, never hidden.
+  - Invalid citations are shown struck through with a warning mark, never hidden.
 - **Input box:** Ctrl+Enter sends. A status line shows what the CLI prints:
   model, escalated or not, tool calls, citations (verified / invalid),
   tokens, cost in USD, elapsed seconds.
@@ -34,7 +34,9 @@ New package `src/app_intel/gui/`:
 | File | Job |
 |---|---|
 | `worker.py` | Runs `ask_app` on a `QThread`. Opens its own database connection (psycopg connections are not thread-safe). Emits `finished(AskResult)` or `failed(str)`. |
-| `window.py` | Main window, conversation view, source pane, app/version pickers. |
+| `window.py` | Main window, conversation view, app/version pickers. |
+| `source_pane.py` | Read-only source viewer that highlights the cited line. |
+| `render.py` | Citation linking and status line (pure functions, no Qt). |
 | `app.py` | Entry point `main()`, exposed as the script `app-intel-gui` in `pyproject.toml`. |
 
 Dependency added: `PySide6`. Dev dependency added: `pytest-qt`.
