@@ -73,3 +73,43 @@ def test_environment_variables_override_the_defaults():
     assert settings.apkeep_ini == Path("C:/keys/play.ini")
     assert settings.source == "apk-pure"
     assert settings.delay == 2.5
+
+
+def test_provider_defaults_to_gemini_without_a_groq_key(tmp_path):
+    settings = load_settings(env={"LOCALAPPDATA": str(tmp_path)}, project_dir=tmp_path)
+    assert settings.provider == "gemini"
+    assert settings.ask_model == "gemini-2.5-flash"
+
+
+def test_provider_switches_to_groq_when_a_groq_key_file_exists(tmp_path):
+    secrets = tmp_path / "app-intel" / "secrets"
+    secrets.mkdir(parents=True)
+    (secrets / "groq.key").write_text("gsk_test\n", encoding="utf-8")
+
+    settings = load_settings(env={"LOCALAPPDATA": str(tmp_path)}, project_dir=tmp_path)
+
+    assert settings.provider == "groq"
+    assert settings.resolve_api_key() == "gsk_test"
+    assert settings.ask_model == "openai/gpt-oss-120b"
+    assert settings.escalate_model == "openai/gpt-oss-120b"
+
+
+def test_explicit_provider_and_models_win(tmp_path):
+    env = {
+        "LOCALAPPDATA": str(tmp_path),
+        "APP_INTEL_PROVIDER": "groq",
+        "GROQ_API_KEY": "gsk_env",
+        "APP_INTEL_ASK_MODEL": "openai/gpt-oss-20b",
+    }
+    settings = load_settings(env=env, project_dir=tmp_path)
+
+    assert settings.provider == "groq"
+    assert settings.resolve_api_key() == "gsk_env"
+    assert settings.ask_model == "openai/gpt-oss-20b"
+    assert settings.escalate_model == "openai/gpt-oss-120b"
+
+
+def test_gemini_provider_resolves_the_gemini_key(tmp_path):
+    env = {"LOCALAPPDATA": str(tmp_path), "APP_INTEL_PROVIDER": "gemini", "GEMINI_API_KEY": "g-key"}
+    settings = load_settings(env=env, project_dir=tmp_path)
+    assert settings.resolve_api_key() == "g-key"

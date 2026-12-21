@@ -23,6 +23,15 @@ class Settings:
     ask_model: str = "gemini-2.5-flash"
     escalate_model: str = "gemini-2.5-pro"
     budget_usd: float | None = 15.0
+    provider: str = "gemini"
+    groq_api_key: str | None = None
+    groq_key_file: Path | None = None
+
+    def resolve_api_key(self) -> str | None:
+        """Return the API key for the active provider, or None if there is none."""
+        if self.provider == "groq":
+            return _read_key(self.groq_api_key, self.groq_key_file)
+        return _read_key(self.gemini_api_key, self.gemini_key_file)
 
     def resolve_gemini_api_key(self) -> str | None:
         """Return the Gemini API key from env or the private secrets file."""
@@ -52,6 +61,17 @@ class Settings:
         return self.data_dir / "work"
 
 
+def _read_key(value: str | None, key_file: Path | None) -> str | None:
+    if value and value.strip():
+        return value.strip()
+    if key_file and key_file.is_file():
+        return key_file.read_text(encoding="utf-8").strip() or None
+    return None
+
+
+GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
+
+
 def load_settings(
     env: Mapping[str, str] | None = None, project_dir: Path | None = None
 ) -> Settings:
@@ -73,6 +93,23 @@ def load_settings(
     else:
         gemini_key_file = None
 
+    if "APP_INTEL_GROQ_KEY_FILE" in env:
+        groq_key_file = Path(env["APP_INTEL_GROQ_KEY_FILE"])
+    elif "LOCALAPPDATA" in env:
+        groq_key_file = Path(env["LOCALAPPDATA"]) / "app-intel" / "secrets" / "groq.key"
+    else:
+        groq_key_file = None
+    groq_api_key = env.get("APP_INTEL_GROQ_API_KEY") or env.get("GROQ_API_KEY")
+
+    # Unless told otherwise, use Groq whenever a Groq key is available, else Gemini.
+    provider = env.get("APP_INTEL_PROVIDER", "").strip().lower()
+    if not provider:
+        provider = "groq" if _read_key(groq_api_key, groq_key_file) else "gemini"
+    if provider == "groq":
+        default_ask, default_escalate = GROQ_DEFAULT_MODEL, GROQ_DEFAULT_MODEL
+    else:
+        default_ask, default_escalate = "gemini-2.5-flash", "gemini-2.5-pro"
+
     raw_budget = env.get("APP_INTEL_BUDGET_USD", "15.0").strip().lower()
     budget_usd = None if raw_budget in ("", "none", "off", "unlimited") else float(raw_budget)
 
@@ -89,7 +126,10 @@ def load_settings(
         rg=env.get("APP_INTEL_RG", "rg"),
         gemini_api_key=env.get("APP_INTEL_GEMINI_API_KEY") or env.get("GEMINI_API_KEY"),
         gemini_key_file=gemini_key_file,
-        ask_model=env.get("APP_INTEL_ASK_MODEL", "gemini-2.5-flash"),
-        escalate_model=env.get("APP_INTEL_ESCALATE_MODEL", "gemini-2.5-pro"),
+        ask_model=env.get("APP_INTEL_ASK_MODEL", default_ask),
+        escalate_model=env.get("APP_INTEL_ESCALATE_MODEL", default_escalate),
         budget_usd=budget_usd,
+        provider=provider,
+        groq_api_key=groq_api_key,
+        groq_key_file=groq_key_file,
     )

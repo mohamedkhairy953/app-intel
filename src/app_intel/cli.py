@@ -12,7 +12,7 @@ from app_intel.analyze import analyze
 from app_intel.apkeep import ApkeepDownloader
 from app_intel.apkstore import ApkStore
 from app_intel.applist import read_app_list
-from app_intel.ask import AskError, GeminiAskModel, ask_app
+from app_intel.ask import AskError, ask_app
 from app_intel.ask_runtime import MissingApiKeyError, build_ask_dependencies
 from app_intel.budget import BudgetExceededError, total_spend_usd
 from app_intel.callgraph import CallGraphError, CallHop, find_callees, find_callers
@@ -239,12 +239,10 @@ def _ask(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace)
 
 
 def _eval(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace) -> int:
-    api_key = settings.resolve_gemini_api_key()
-    if not api_key:
-        print(
-            "Gemini API key not found. Set GEMINI_API_KEY or save it to "
-            f"{settings.gemini_key_file}"
-        )
+    try:
+        searcher, model = build_ask_dependencies(settings)
+    except MissingApiKeyError as exc:
+        print(exc)
         return 2
 
     questions_path = Path(args.file)
@@ -258,8 +256,6 @@ def _eval(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace
     if args.limit:
         questions = questions[: args.limit]
 
-    searcher = RipgrepSearcher(shutil.which(settings.rg) or settings.rg)
-    model = GeminiAskModel(api_key)
     escalate = None if args.no_escalate else (args.escalate_model or settings.escalate_model)
     budget = settings.budget_usd if args.budget is None else args.budget
     report = run_eval(
@@ -408,8 +404,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("package", help="Google Play package name")
     p.add_argument("question", help="Question about the app's implementation")
     p.add_argument("--version", help="Specific version_name (defaults to latest analyzed)")
-    p.add_argument("--model", help="Override primary Gemini model")
-    p.add_argument("--escalate-model", help="Override escalation Gemini model")
+    p.add_argument("--model", help="Override the primary model")
+    p.add_argument("--escalate-model", help="Override the escalation model")
     p.add_argument("--no-escalate", action="store_true", help="Disable automatic escalation on citation failure")
     p.add_argument("--budget", type=float, help="Override hard cumulative LLM spend cap in USD")
     p.set_defaults(handler=_ask)
@@ -418,8 +414,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("file", nargs="?", default="eval/questions.json", help="Path to JSON question set")
     p.add_argument("--package", help="Filter to a single package name")
     p.add_argument("--limit", type=int, help="Run only the first N questions")
-    p.add_argument("--model", help="Override primary Gemini model")
-    p.add_argument("--escalate-model", help="Override escalation Gemini model")
+    p.add_argument("--model", help="Override the primary model")
+    p.add_argument("--escalate-model", help="Override the escalation model")
     p.add_argument("--no-escalate", action="store_true", help="Disable automatic escalation")
     p.add_argument("--budget", type=float, help="Override hard cumulative LLM spend cap in USD")
     p.set_defaults(handler=_eval)

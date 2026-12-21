@@ -31,6 +31,10 @@ uv run app-intel-gui                                 # desktop window for ask: p
 uv run pytest                                        # tests; they use a separate app_intel_test database
 ```
 
+- Ask talks to Groq (free tier, OpenAI-compatible API) when a key is saved in
+  `%LOCALAPPDATA%pp-intel\secrets\groq.key` or set in `GROQ_API_KEY`, and to
+  Gemini otherwise. Force one with `APP_INTEL_PROVIDER=groq|gemini`. Default
+  Groq model: `openai/gpt-oss-120b`. `APP_INTEL_ASK_MODEL` overrides it.
 - `apps.txt` lists the apps to follow, one Google Play package name per line.
 - The pilot downloads APKs itself instead of using manual APK files as first
   planned. Downloads go through apkeep, from Google Play by default or from

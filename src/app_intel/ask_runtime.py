@@ -2,22 +2,30 @@
 
 import shutil
 
-from app_intel.ask import AskError, GeminiAskModel
+from app_intel.ask import AskError, AskModel, GeminiAskModel
+from app_intel.openai_compat import OpenAICompatAskModel
 from app_intel.search import RipgrepSearcher
 from app_intel.settings import Settings
 
 
 class MissingApiKeyError(AskError):
-    """No Gemini API key in the environment or the secrets file."""
+    """No API key for the active provider in the environment or the secrets file."""
 
 
-def build_ask_dependencies(settings: Settings) -> tuple[RipgrepSearcher, GeminiAskModel]:
-    """Return `(searcher, model)`, or raise `MissingApiKeyError` if there is no key."""
-    api_key = settings.resolve_gemini_api_key()
+def build_ask_dependencies(settings: Settings) -> tuple[RipgrepSearcher, AskModel]:
+    """Return `(searcher, model)` for the active provider, or raise `MissingApiKeyError`."""
+    api_key = settings.resolve_api_key()
     if not api_key:
+        if settings.provider == "groq":
+            raise MissingApiKeyError(
+                "Groq API key not found. Set GROQ_API_KEY or save it to "
+                f"{settings.groq_key_file}"
+            )
         raise MissingApiKeyError(
             "Gemini API key not found. Set GEMINI_API_KEY or save it to "
             f"{settings.gemini_key_file}"
         )
     searcher = RipgrepSearcher(shutil.which(settings.rg) or settings.rg)
+    if settings.provider == "groq":
+        return searcher, OpenAICompatAskModel(api_key)
     return searcher, GeminiAskModel(api_key)

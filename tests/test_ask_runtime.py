@@ -28,3 +28,24 @@ def test_builds_searcher_and_model(tmp_path, monkeypatch):
     assert created["key"] == "k123"
     assert isinstance(model, FakeModel)
     assert searcher.exe
+
+
+def test_groq_provider_builds_the_openai_compatible_model(tmp_path):
+    from app_intel.openai_compat import OpenAICompatAskModel
+
+    settings = load_settings(
+        env={"APP_INTEL_PROVIDER": "groq", "GROQ_API_KEY": "gsk_x", "LOCALAPPDATA": str(tmp_path)},
+        project_dir=tmp_path,
+    )
+    _searcher, model = build_ask_dependencies(settings)
+    assert isinstance(model, OpenAICompatAskModel)
+
+
+def test_missing_groq_key_names_the_groq_key_file(tmp_path):
+    settings = load_settings(
+        env={"APP_INTEL_PROVIDER": "groq", "LOCALAPPDATA": str(tmp_path)}, project_dir=tmp_path
+    )
+    with pytest.raises(MissingApiKeyError) as exc:
+        build_ask_dependencies(settings)
+    assert "Groq API key not found" in str(exc.value)
+    assert str(settings.groq_key_file) in str(exc.value)
