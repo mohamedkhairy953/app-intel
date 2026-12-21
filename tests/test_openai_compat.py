@@ -138,3 +138,105 @@ def test_rate_limit_gives_up_after_retries():
         model.send(session, user_message="q")
     assert "429" in str(exc.value)
     assert len(transport.requests) == 3
+
+
+def test_malformed_generation_is_retried():
+    body = '{"error":{"code":"output_parse_failed","message":"Parsing failed."}}'
+    model, transport = _model(HttpError(400, body), HttpError(400, body), _text("ok"))
+    session = model.start_session("m", "SYS", TOOL_SCHEMAS)
+
+    assert model.send(session, user_message="q").text == "ok"
+    assert len(transport.requests) == 3
+
+
+def test_other_400_errors_are_not_retried():
+    model, transport = _model(HttpError(400, '{"error":{"code":"invalid_request_error"}}'), _text("ok"))
+    session = model.start_session("m", "SYS", TOOL_SCHEMAS)
+
+    with pytest.raises(AskError):
+        model.send(session, user_message="q")
+    assert len(transport.requests) == 1
+
+
+def test_oversized_tool_result_is_cut():
+    model, transport = _model(
+        _calls(("c1", "search_code", "{}")), _text("done"), max_tool_chars=1000
+    )
+    session = model.start_session("m", "SYS", TOOL_SCHEMAS)
+    model.send(session, user_message="q")
+
+    model.send(session, tool_results=[("search_code", {"blob": "x" * 50_000})])
+
+    tool_message = transport.requests[1][2]["messages"][-1]
+    assert len(tool_message["content"]) < 1200
+    assert "truncated" in tool_message["content"]
+
+
+def test_old_tool_results_are_stubbed_when_the_request_gets_too_big():
+    model, transport = _model(
+        _calls(("c1", "search_code", "{}")),
+        _calls(("c2", "search_code", "{}")),
+        _text("done"),
+        max_tool_chars=20_000,
+        max_context_tokens=2500,
+    )
+    session = model.start_session("m", "SYS", TOOL_SCHEMAS)
+    model.send(session, user_message="q")
+    model.send(session, tool_results=[("search_code", {"blob": "a" * 6000})])
+    model.send(session, tool_results=[("search_code", {"blob": "b" * 6000})])
+
+    last = transport.requests[2][2]["messages"]
+    tool_messages = [m for m in last if m["role"] == "tool"]
+    assert "dropped" in tool_messages[0]["content"]  # oldest was stubbed
+    assert "bbbb" in tool_messages[1]["content"]  # newest kept
+    assert [m["tool_call_id"] for m in tool_messages] == ["c1", "c2"]
+
+
+def test_rate_limit_wait_comes_from_the_error_body():
+    body = '{"error":{"message":"Rate limit reached. Please try again in 20.9175s. Need more tokens?"}}'
+    slept = []
+    transport = FakeTransport(HttpError(429, body), HttpError(429, "Please try again in 350ms."), _text("ok"))
+    model = OpenAICompatAskModel("k", transport=transport, sleep=slept.append)
+    session = model.start_session("m", "SYS", TOOL_SCHEMAS)
+
+    assert model.send(session, user_message="q").text == "ok"
+    assert 20.9 <= slept[0] <= 22
+    assert 0.3 <= slept[1] <= 1.5
+
+
+def test_old_results_are_shortened_before_they_are_dropped():
+    model, transport = _model(
+        _calls(("c1", "search_code", "{}")),
+        _calls(("c2", "search_code", "{}")),
+        _text("done"),
+        max_tool_chars=20_000,
+        max_context_tokens=3300,
+    )
+    session = model.start_session("m", "SYS", TOOL_SCHEMAS)
+    model.send(session, user_message="q")
+    model.send(session, tool_results=[("search_code", {"blob": "a" * 4000})])
+    model.send(session, tool_results=[("search_code", {"blob": "b" * 4000})])
+
+    tool_messages = [m for m in transport.requests[2][2]["messages"] if m["role"] == "tool"]
+    assert "aaaa" in tool_messages[0]["content"]  # head kept
+    assert len(tool_messages[0]["content"]) < 1000  # but shortened
+    assert len(tool_messages[1]["content"]) > 3000  # newest untouched
+
+
+def test_disable_tools_removes_tools_from_later_requests():
+    model, transport = _model(_text("final"))
+    session = model.start_session("m", "SYS", TOOL_SCHEMAS)
+
+    model.disable_tools(session)
+    model.send(session, user_message="answer now")
+
+    assert "tools" not in transport.requests[0][2]
+
+
+def test_tool_use_failed_is_retried():
+    body = '{"error":{"code":"tool_use_failed","message":"Tool choice is none, but model called a tool"}}'
+    model, transport = _model(HttpError(400, body), _text("ok"))
+    session = model.start_session("m", "SYS", TOOL_SCHEMAS)
+
+    assert model.send(session, user_message="q").text == "ok"
+    assert len(transport.requests) == 2

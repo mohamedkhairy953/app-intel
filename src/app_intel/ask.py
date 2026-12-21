@@ -600,6 +600,9 @@ def _run_loop(
         turn = _call_model(tool_results=responses)
 
     # Force a final grounded answer if the tool budget was exhausted.
+    disable_tools = getattr(model, "disable_tools", None)
+    if disable_tools is not None:
+        disable_tools(session)
     final_turn = _call_model(
         user_message="Tool budget reached. Provide your best answer now using only the verified file:line references you already read.",
     )

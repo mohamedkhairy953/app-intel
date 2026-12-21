@@ -1,6 +1,7 @@
 """Ask backend for any OpenAI-compatible chat API (Groq, Cerebras, OpenRouter, ...)."""
 
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -12,6 +13,12 @@ from app_intel.ask import AskError, ModelTurn
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 USER_AGENT = "app-intel/0.1"  # Cloudflare-fronted APIs reject urllib's default agent.
 MAX_RETRY_WAIT_SEC = 60.0
+
+
+_SHORT_TOOL_CHARS = 700
+_DROPPED = json.dumps(
+    {"dropped": "older tool output removed to fit the token limit; call the tool again if needed"}
+)
 
 
 class HttpError(Exception):
@@ -44,6 +51,18 @@ def _urllib_post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> 
         raise HttpError(exc.code, body, retry_after) from exc
 
 
+_TRY_AGAIN_RE = re.compile(r"try again in ([0-9.]+)\s*(ms|s)")
+
+
+def _wait_from_body(body: str) -> float | None:
+    """Rate-limit errors say how long to wait, e.g. `Please try again in 20.9s` or `350ms`."""
+    match = _TRY_AGAIN_RE.search(body)
+    if not match:
+        return None
+    seconds = float(match.group(1).rstrip("."))
+    return seconds / 1000 if match.group(2) == "ms" else seconds
+
+
 def _json_schema(node: Any) -> Any:
     """Gemini-style schemas use upper-case types (`OBJECT`); JSON Schema wants lower-case."""
     if isinstance(node, dict):
@@ -66,13 +85,17 @@ class OpenAICompatAskModel:
         *,
         transport: Transport | None = None,
         sleep: Callable[[float], None] = time.sleep,
-        max_retries: int = 4,
+        max_retries: int = 8,
+        max_tool_chars: int = 12_000,
+        max_context_tokens: int | None = None,
     ):
         self._api_key = api_key
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._transport = transport or _urllib_post
         self._sleep = sleep
         self._max_retries = max_retries
+        self._max_tool_chars = max_tool_chars
+        self._max_context_tokens = max_context_tokens
 
     def start_session(
         self, model_name: str, system_prompt: str, tool_schemas: list[dict[str, Any]]
@@ -109,17 +132,16 @@ class OpenAICompatAskModel:
             ids = session["pending_ids"]
             for index, (_name, payload) in enumerate(tool_results):
                 call_id = ids[index] if index < len(ids) else f"call_{index}"
-                messages.append(
-                    {"role": "tool", "tool_call_id": call_id, "content": json.dumps(payload, default=str)}
-                )
+                content = json.dumps(payload, default=str)
+                if len(content) > self._max_tool_chars:
+                    content = content[: self._max_tool_chars] + " ...[truncated to fit the size limit]"
+                messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
             session["pending_ids"] = []
 
-        body = {
-            "model": session["model"],
-            "messages": messages,
-            "tools": session["tools"],
-            "temperature": 0.1,
-        }
+        self._fit_context(messages, session["tools"])
+        body = {"model": session["model"], "messages": messages, "temperature": 0.1}
+        if session["tools"]:
+            body["tools"] = session["tools"]
         data = self._post(session["model"], body)
 
         choices = data.get("choices") or []
@@ -151,6 +173,36 @@ class OpenAICompatAskModel:
             raw_content=message,
         )
 
+    def _fit_context(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> None:
+        """Stub out the oldest tool results until the request fits `max_context_tokens`.
+
+        Free tiers cap tokens per request and per minute. The assistant's own messages stay,
+        so the model keeps its notes about what it already read.
+        """
+        if self._max_context_tokens is None:
+            return
+
+        def estimate() -> int:
+            return int((len(json.dumps(messages, default=str)) + len(json.dumps(tools))) / 3.2)
+
+        # Results after the last assistant message are the ones the model has not seen yet: keep them.
+        last_assistant = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=-1)
+        old_tool_messages = [m for m in messages[: last_assistant + 1] if m["role"] == "tool"]
+        for limit in (_SHORT_TOOL_CHARS, 0):  # first shorten to a head, then drop entirely
+            for message in old_tool_messages:
+                if estimate() <= self._max_context_tokens:
+                    return
+                if message["content"] == _DROPPED:
+                    continue
+                if limit == 0:
+                    message["content"] = _DROPPED
+                elif len(message["content"]) > limit:
+                    message["content"] = message["content"][:limit] + " ...[older output shortened]"
+
+    def disable_tools(self, session: dict[str, Any]) -> None:
+        """Make the next request a plain text answer (used for the forced final answer)."""
+        session["tools"] = []
+
     def _post(self, model_name: str, body: dict[str, Any]) -> dict[str, Any]:
         headers = {
             "Authorization": f"Bearer {self._api_key}",
@@ -161,10 +213,19 @@ class OpenAICompatAskModel:
             try:
                 return self._transport(self._url, headers, body)
             except HttpError as exc:
-                if exc.status == 429 and attempt < self._max_retries:
-                    wait = exc.retry_after if exc.retry_after is not None else 2.0 * (attempt + 1)
-                    self._sleep(min(wait, MAX_RETRY_WAIT_SEC))
-                    continue
+                if attempt < self._max_retries:
+                    if exc.status == 429:
+                        wait = exc.retry_after
+                        if wait is None:
+                            wait = _wait_from_body(exc.body)
+                        if wait is None:
+                            wait = 2.0 * (attempt + 1)
+                        self._sleep(min(wait + 0.5, MAX_RETRY_WAIT_SEC))
+                        continue
+                    if exc.status == 400 and ("output_parse_failed" in exc.body or "tool_use_failed" in exc.body):
+                        # The model wrote a malformed tool call; sampling is random, so try again.
+                        self._sleep(0.5)
+                        continue
                 raise AskError(f"API call failed ({model_name}): HTTP {exc.status}: {exc.body[:500]}") from exc
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 raise AskError(f"API call failed ({model_name}): {exc}") from exc

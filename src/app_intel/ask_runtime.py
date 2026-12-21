@@ -27,5 +27,6 @@ def build_ask_dependencies(settings: Settings) -> tuple[RipgrepSearcher, AskMode
         )
     searcher = RipgrepSearcher(shutil.which(settings.rg) or settings.rg)
     if settings.provider == "groq":
-        return searcher, OpenAICompatAskModel(api_key)
+        # Groq's free tier allows 8,000 tokens per minute, so keep each request well under that.
+        return searcher, OpenAICompatAskModel(api_key, max_context_tokens=5500)
     return searcher, GeminiAskModel(api_key)
