@@ -32,7 +32,7 @@ uv run pytest                                        # tests; they use a separat
 ```
 
 - Ask talks to Groq (free tier, OpenAI-compatible API) when a key is saved in
-  `%LOCALAPPDATA%pp-intel\secrets\groq.key` or set in `GROQ_API_KEY`, and to
+  `%LOCALAPPDATA%\app-intel\secrets\groq.key` or set in `GROQ_API_KEY`, and to
   Gemini otherwise. Force one with `APP_INTEL_PROVIDER=groq|gemini`. Default
   Groq model: `openai/gpt-oss-120b`. `APP_INTEL_ASK_MODEL` overrides it.
 - `apps.txt` lists the apps to follow, one Google Play package name per line.
