@@ -204,7 +204,7 @@ def test_eval_runs_and_scores_cases(conn, tmp_path: Path):
     sources_root = _seed_analyzed_app(conn, tmp_path)
     model = FakeAskModel(
         {
-            "gemini-2.5-flash": [
+            "gemini-3.5-flash-lite": [
                 ModelTurn(
                     text="The ping endpoint is in `com/example/demo/SyncWorker.java:4` using keepAlive.",
                     tool_calls=[],
@@ -278,7 +278,7 @@ def test_ask_records_usage_and_eval_stops_early_on_budget(conn, tmp_path: Path):
     sources_root = _seed_analyzed_app(conn, tmp_path)
     model = FakeAskModel(
         {
-            "gemini-2.5-flash": [
+            "gemini-3.5-flash-lite": [
                 ModelTurn(
                     text="See `com/example/demo/SyncWorker.java:3` keepAlive.",
                     tool_calls=[],

@@ -20,8 +20,8 @@ class Settings:
     rg: str = "rg"
     gemini_api_key: str | None = None
     gemini_key_file: Path | None = None
-    ask_model: str = "gemini-2.5-flash"
-    escalate_model: str = "gemini-2.5-pro"
+    ask_model: str = "gemini-3.5-flash-lite"
+    escalate_model: str = "gemini-3.5-flash"
     budget_usd: float | None = 15.0
     provider: str = "gemini"
     groq_api_key: str | None = None
@@ -101,14 +101,16 @@ def load_settings(
         groq_key_file = None
     groq_api_key = env.get("APP_INTEL_GROQ_API_KEY") or env.get("GROQ_API_KEY")
 
-    # Unless told otherwise, use Groq whenever a Groq key is available, else Gemini.
+    # Unless told otherwise, prefer Gemini when its key exists, else Groq if that key exists.
     provider = env.get("APP_INTEL_PROVIDER", "").strip().lower()
     if not provider:
-        provider = "groq" if _read_key(groq_api_key, groq_key_file) else "gemini"
+        gemini_key = _read_key(env.get("APP_INTEL_GEMINI_API_KEY") or env.get("GEMINI_API_KEY"), gemini_key_file)
+        has_groq = _read_key(groq_api_key, groq_key_file)
+        provider = "groq" if has_groq and not gemini_key else "gemini"
     if provider == "groq":
         default_ask, default_escalate = GROQ_DEFAULT_MODEL, GROQ_DEFAULT_MODEL
     else:
-        default_ask, default_escalate = "gemini-2.5-flash", "gemini-2.5-pro"
+        default_ask, default_escalate = "gemini-3.5-flash-lite", "gemini-3.5-flash"
 
     raw_budget = env.get("APP_INTEL_BUDGET_USD", "15.0").strip().lower()
     budget_usd = None if raw_budget in ("", "none", "off", "unlimited") else float(raw_budget)

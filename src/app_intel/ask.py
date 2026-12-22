@@ -24,6 +24,8 @@ _MODEL_PRICING: dict[str, tuple[float, float]] = {
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-3.1-flash-lite": (0.25, 1.50),
     "gemini-3.5-flash-lite": (0.30, 2.50),
+    # Approximate (third-party figures); deliberately on the high side for budget safety.
+    "gemini-3.5-flash": (1.50, 9.00),
 }
 
 SYSTEM_PROMPT = """You are an Android reverse-engineering analyst answering questions about a decompiled Android app.
@@ -618,8 +620,8 @@ def ask_app(
     question: str,
     *,
     version_name: str | None = None,
-    model_name: str = "gemini-2.5-flash",
-    escalate_model: str | None = "gemini-2.5-pro",
+    model_name: str = "gemini-3.5-flash-lite",
+    escalate_model: str | None = "gemini-3.5-flash",
     max_turns: int = MAX_TOOL_TURNS,
     budget_usd: float | None = None,
 ) -> AskResult:

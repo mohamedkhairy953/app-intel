@@ -114,8 +114,8 @@ def run_eval(
     model: AskModel,
     questions: list[EvalQuestion],
     *,
-    model_name: str = "gemini-2.5-flash",
-    escalate_model: str | None = "gemini-2.5-pro",
+    model_name: str = "gemini-3.5-flash-lite",
+    escalate_model: str | None = "gemini-3.5-flash",
     budget_usd: float | None = None,
 ) -> EvalReport:
     report = EvalReport()

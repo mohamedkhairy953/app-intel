@@ -78,7 +78,7 @@ def test_environment_variables_override_the_defaults():
 def test_provider_defaults_to_gemini_without_a_groq_key(tmp_path):
     settings = load_settings(env={"LOCALAPPDATA": str(tmp_path)}, project_dir=tmp_path)
     assert settings.provider == "gemini"
-    assert settings.ask_model == "gemini-2.5-flash"
+    assert settings.ask_model == "gemini-3.5-flash-lite"
 
 
 def test_provider_switches_to_groq_when_a_groq_key_file_exists(tmp_path):
@@ -113,3 +113,12 @@ def test_gemini_provider_resolves_the_gemini_key(tmp_path):
     env = {"LOCALAPPDATA": str(tmp_path), "APP_INTEL_PROVIDER": "gemini", "GEMINI_API_KEY": "g-key"}
     settings = load_settings(env=env, project_dir=tmp_path)
     assert settings.resolve_api_key() == "g-key"
+
+
+def test_gemini_wins_when_both_key_files_exist(tmp_path):
+    secrets = tmp_path / "app-intel" / "secrets"
+    secrets.mkdir(parents=True)
+    (secrets / "gemini.key").write_text("g-key")
+    (secrets / "groq.key").write_text("q-key")
+    settings = load_settings(env={"LOCALAPPDATA": str(tmp_path)}, project_dir=tmp_path)
+    assert settings.provider == "gemini"
