@@ -83,3 +83,25 @@ def seed_version(conn, tmp_path):
         return app_dir
 
     return _seed
+
+
+@pytest.fixture
+def fake_embedder():
+    """Deterministic bag-of-words embedder so tests never load the real model."""
+    import re
+    import zlib
+
+    from app_intel.embeddings import EMBEDDING_DIM
+
+    class FakeEmbedder:
+        def embed(self, texts):
+            out = []
+            for text in texts:
+                vec = [0.0] * EMBEDDING_DIM
+                for word in re.findall(r"[a-z]+", text.lower()):
+                    vec[zlib.crc32(word.encode()) % EMBEDDING_DIM] += 1.0
+                norm = sum(x * x for x in vec) ** 0.5 or 1.0
+                out.append([x / norm for x in vec])
+            return out
+
+    return FakeEmbedder()

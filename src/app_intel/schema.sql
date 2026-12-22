@@ -156,3 +156,18 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     output_tokens      integer NOT NULL DEFAULT 0,
     estimated_cost_usd double precision NOT NULL DEFAULT 0
 );
+
+-- Tier 2: LLM summaries of meaningful source files, with local embeddings for semantic search.
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE IF NOT EXISTS class_summaries (
+    version_id     bigint NOT NULL REFERENCES app_versions (id) ON DELETE CASCADE,
+    file           text NOT NULL,
+    class_name     text NOT NULL,
+    suggested_name text NOT NULL,
+    summary        text NOT NULL,
+    model          text NOT NULL,
+    embedding      vector(384),
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (version_id, file)
+);

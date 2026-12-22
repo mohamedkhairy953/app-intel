@@ -5,6 +5,7 @@ description = "Crawl Android apps, decompile them, and answer questions about ho
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "fastembed>=0.10.0",
     "google-genai>=3.9.0",
     "google-play-scraper>=1.2.7",
     "psycopg[binary]>=3.2",
