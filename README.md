@@ -4,9 +4,64 @@ Crawl Android apps every month, decompile them, store each app's source code,
 and let analysts ask an LLM how any app implements something. Answers point to
 the exact source location (`file:line`).
 
-**Status:** design phase. The next step is a pilot.
+**Status:** pilot in progress. Discover, Acquire, Analyze, code search, the call graph and Ask (CLI and desktop app) work end to end; LLM summaries and embeddings work per app (`summarize`); a real quality check on obfuscated apps is next.
 **Full design:** [`docs/system-design.html`](docs/system-design.html), with the
 architecture diagram, technologies, capacity estimates and risks.
+
+## Running the pilot
+
+Needs Python 3.12+ with [uv](https://docs.astral.sh/uv/), a local PostgreSQL,
+Java 11+, and [apkeep](https://github.com/EFForg/apkeep),
+[jadx](https://github.com/skylot/jadx), and
+[ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) on the PATH.
+
+```
+uv sync
+uv run app-intel discover                            # look up each app in apps.txt, queue versions not seen before
+uv run app-intel acquire                             # download queued versions, store each APK under its sha256
+uv run app-intel analyze                             # decompile each APK, keep the app's own source, store its facts
+uv run app-intel index [package]                     # build the Tier 2 DEX call graph and Java file:line map
+uv run app-intel search <package> <pattern>          # ripgrep the app's decompiled source
+uv run app-intel callers <package> <target>          # find static callers (with inferred override/creation hops)
+uv run app-intel callees <package> <target>          # find static callees
+uv run app-intel status                              # list every known version and where it stands
+uv run app-intel ask <package> "<question>"          # ask how an app implements something (needs a Gemini key)
+uv run app-intel eval                                # score ask against eval/questions.json
+uv run app-intel summarize <package> [--estimate] [--limit N] [--prefix P]   # LLM-summarize files + embed them; enables semantic_search
+uv run app-intel-gui                                 # desktop window for ask: pick an app, type a question
+uv run pytest                                        # tests; they use a separate app_intel_test database
+```
+
+- Ask talks to Groq (free tier, OpenAI-compatible API) when a key is saved in
+  `%LOCALAPPDATA%\app-intel\secrets\groq.key` or set in `GROQ_API_KEY`, and to
+  Gemini otherwise. Force one with `APP_INTEL_PROVIDER=groq|gemini`. Default
+  Groq model: `openai/gpt-oss-120b`. `APP_INTEL_ASK_MODEL` overrides it.
+- `apps.txt` lists the apps to follow, one Google Play package name per line.
+- The pilot downloads APKs itself instead of using manual APK files as first
+  planned. Downloads go through apkeep, from Google Play by default or from
+  the APKPure mirror with `APP_INTEL_SOURCE=apk-pure`.
+- Google Play needs an apkeep credentials file. It is kept outside the
+  repository, by default at `%LOCALAPPDATA%\app-intel\secrets\apkeep.ini`.
+- APKs are stored in `data/apks/`, which git ignores.
+- Analyze decompiles with jadx and drops third-party library code, using the
+  package prefixes in `src/app_intel/libraries.txt`. The app's own source goes
+  to `data/sources/<first 16 hex of the APK sha256>/`.
+- Facts go to PostgreSQL: `analyses` (version code, SDK levels, class counts),
+  `permissions`, `components`, `sdks`, `urls`, `strings` and `classes`.
+- Deep indexing parses `classes*.dex` directly and stores the class hierarchy,
+  methods (with Java `file:line` locations), and call edges in `dex_classes`,
+  `methods`, `call_edges`, and `deep_indexes`.
+- All settings and their `APP_INTEL_*` variables (including `APP_INTEL_RG`) are
+  in `src/app_intel/settings.py`.
+
+| Stage | State |
+|---|---|
+| Discover | Working |
+| Acquire | Working |
+| Analyze, with facts in PostgreSQL | Working |
+| Deep index — code search & call graph | Working |
+| Ask (CLI `ask`, `eval`, and desktop app) | Working |
+| Deep index — summaries & embeddings | Working, one app at a time (`app-intel summarize`) |
 
 ## What we're building
 

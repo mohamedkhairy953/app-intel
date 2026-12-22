@@ -1,0 +1,5 @@
+package com.example.sample;
+
+public interface Greeter {
+    String greet(String name);
+}
