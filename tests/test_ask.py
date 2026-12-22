@@ -243,7 +243,7 @@ def test_settings_resolves_gemini_key_from_file_or_env(tmp_path: Path):
 
 def test_pilot_eval_questions_json_loads_cleanly():
     questions = load_questions(Path("eval/questions.json"))
-    assert len(questions) == 20
+    assert len(questions) == 25
     assert estimate_cost("gemini-2.5-flash-lite", 1_000_000, 1_000_000) == 0.50
 
 
@@ -346,3 +346,48 @@ def test_semantic_search_tool_explains_when_there_are_no_summaries(conn, seed_ve
 
     assert result["results"] == []
     assert "app-intel summarize" in result["note"]
+
+
+def _seed_manifest(conn, seed_version):
+    from app_intel import db
+
+    app_dir = seed_version()
+    (app_dir / "AndroidManifest.xml").write_text(
+        '<manifest>\n'
+        '    <uses-permission android:name="android.permission.INTERNET"/>\n'
+        '    <application>\n'
+        '        <service\n'
+        '            android:name="com.example.demo.SyncService"\n'
+        '            android:exported="true"/>\n'
+        '    </application>\n'
+        '</manifest>\n',
+        encoding="utf-8",
+    )
+    version = db.resolve_version(conn, "com.example.demo")
+    conn.execute("INSERT INTO permissions (version_id, name) VALUES (%s, 'android.permission.INTERNET')", (version.version_id,))
+    conn.execute(
+        "INSERT INTO components (version_id, kind, name, exported) VALUES (%s, 'service', 'com.example.demo.SyncService', true)",
+        (version.version_id,),
+    )
+    conn.commit()
+    return AppToolbox(conn, version, app_dir, RipgrepSearcher())
+
+
+def test_get_manifest_reports_the_manifest_line_of_each_item(conn, seed_version):
+    toolbox = _seed_manifest(conn, seed_version)
+
+    result, _ = toolbox.dispatch("get_manifest", {})
+
+    assert result["permissions"] == [{"name": "android.permission.INTERNET", "line": 2}]
+    assert result["components"][0]["name"] == "com.example.demo.SyncService"
+    assert result["components"][0]["line"] == 5
+
+
+def test_query_facts_components_and_permissions_carry_manifest_lines(conn, seed_version):
+    toolbox = _seed_manifest(conn, seed_version)
+
+    comps, _ = toolbox.dispatch("query_facts", {"kind": "components"})
+    perms, _ = toolbox.dispatch("query_facts", {"kind": "permissions"})
+
+    assert comps["rows"][0]["line"] == 5 and comps["rows"][0]["file"] == "AndroidManifest.xml"
+    assert perms["rows"][0]["line"] == 2

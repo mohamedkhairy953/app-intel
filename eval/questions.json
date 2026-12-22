@@ -140,6 +140,41 @@
       "question": "What services and exported components does Google Keep declare in AndroidManifest.xml?",
       "expected_files": ["AndroidManifest.xml"],
       "expected_keywords": ["keep"]
+    },
+    {
+      "id": "keep-02",
+      "package": "com.google.android.keep",
+      "question": "Which sensitive permissions does Google Keep request, such as contacts, microphone and notifications?",
+      "expected_files": ["AndroidManifest.xml"],
+      "expected_keywords": ["READ_CONTACTS", "RECORD_AUDIO"]
+    },
+    {
+      "id": "auth-02",
+      "package": "com.google.android.apps.authenticator2",
+      "question": "How does Google Authenticator parse an otpauth:// URI (or an otpauth-migration link) when an account is added?",
+      "expected_files": ["defpackage/e.java"],
+      "expected_keywords": ["otpauth"]
+    },
+    {
+      "id": "auth-03",
+      "package": "com.google.android.apps.authenticator2",
+      "question": "How does Google Authenticator use the Android Keystore to protect stored secrets?",
+      "expected_files": ["defpackage/bql.java", "defpackage/hzl.java", "defpackage/pm.java"],
+      "expected_keywords": ["keystore"]
+    },
+    {
+      "id": "auth-04",
+      "package": "com.google.android.apps.authenticator2",
+      "question": "Which permissions does Google Authenticator request, and which one is for scanning QR codes?",
+      "expected_files": ["AndroidManifest.xml"],
+      "expected_keywords": ["CAMERA", "BIOMETRIC"]
+    },
+    {
+      "id": "duolingo-03",
+      "package": "com.duolingo",
+      "question": "Does Duolingo request calendar access or read the advertising ID? Which permissions show that?",
+      "expected_files": ["AndroidManifest.xml"],
+      "expected_keywords": ["READ_CALENDAR", "AD_ID"]
     }
   ]
 }

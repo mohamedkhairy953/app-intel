@@ -1,6 +1,7 @@
 """Ask: tool-calling agent loop over code search, call graph, and extracted app facts."""
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +30,8 @@ _MODEL_PRICING: dict[str, tuple[float, float]] = {
     # Approximate (third-party figures); deliberately on the high side for budget safety.
     "gemini-3.5-flash": (1.50, 9.00),
 }
+
+_MANIFEST_NAME_RE = re.compile(r'android:name="([^"]+)"')
 
 SYSTEM_PROMPT = """You are an Android reverse-engineering analyst answering questions about a decompiled Android app.
 
@@ -173,7 +176,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "get_manifest",
-        "description": "Return the app's manifest summary: version, SDK levels, permissions, and declared components (activities, services, receivers, providers).",
+        "description": "Return the app's manifest summary: version, SDK levels, permissions, and declared components (activities, services, receivers, providers). Each permission and component carries its `line` in AndroidManifest.xml; cite that exact line, never guess one.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -216,6 +219,7 @@ class AppToolbox:
         self.app_dir = Path(app_dir).resolve()
         self.searcher = searcher
         self.embedder = embedder
+        self._manifest_line_cache: dict[str, int] | None = None
 
     def dispatch(self, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], str]:
         handlers = {
@@ -408,8 +412,23 @@ class AppToolbox:
             return {"error": str(exc)}
         return self._format_hops(res)
 
+    def _manifest_lines(self) -> dict[str, int]:
+        """Map each `android:name` value in AndroidManifest.xml to its first 1-indexed line."""
+        if self._manifest_line_cache is None:
+            lines: dict[str, int] = {}
+            try:
+                text = (self.app_dir / "AndroidManifest.xml").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                text = ""
+            for number, line in enumerate(text.splitlines(), start=1):
+                for match in _MANIFEST_NAME_RE.finditer(line):
+                    lines.setdefault(match.group(1), number)
+            self._manifest_line_cache = lines
+        return self._manifest_line_cache
+
     def _get_manifest(self, args: dict[str, Any]) -> dict[str, Any]:
         vid = self.version.version_id
+        manifest_lines = self._manifest_lines()
         an = self.conn.execute(
             """
             SELECT apk_package, version_code, version_name, min_sdk, target_sdk,
@@ -420,7 +439,7 @@ class AppToolbox:
             (vid,),
         ).fetchone()
         perms = [
-            r[0]
+            {"name": r[0], "line": manifest_lines.get(r[0])}
             for r in self.conn.execute(
                 "SELECT name FROM permissions WHERE version_id = %s ORDER BY name", (vid,)
             ).fetchall()
@@ -430,7 +449,7 @@ class AppToolbox:
             comp_sql += " AND exported IS TRUE"
         comp_sql += " ORDER BY kind, name LIMIT 120"
         comps = [
-            {"kind": k, "name": n, "exported": e}
+            {"kind": k, "name": n, "exported": e, "line": manifest_lines.get(n)}
             for k, n, e in self.conn.execute(comp_sql, (vid,)).fetchall()
         ]
         return {
@@ -494,7 +513,8 @@ class AppToolbox:
                 """,
                 (vid, like, limit),
             ).fetchall()
-            return {"rows": [{"name": n} for (n,) in rows]}
+            manifest_lines = self._manifest_lines()
+            return {"rows": [{"name": n, "file": "AndroidManifest.xml", "line": manifest_lines.get(n)} for (n,) in rows]}
 
         if kind == "components":
             rows = self.conn.execute(
@@ -505,7 +525,13 @@ class AppToolbox:
                 """,
                 (vid, like, like, limit),
             ).fetchall()
-            return {"rows": [{"kind": k, "name": n, "exported": e} for k, n, e in rows]}
+            manifest_lines = self._manifest_lines()
+            return {
+                "rows": [
+                    {"kind": k, "name": n, "exported": e, "file": "AndroidManifest.xml", "line": manifest_lines.get(n)}
+                    for k, n, e in rows
+                ]
+            }
 
         return {"error": f"Unsupported fact kind '{kind}'. Use: urls, strings, sdks, permissions, components"}
 
