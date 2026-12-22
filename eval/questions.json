@@ -117,7 +117,7 @@
       "id": "auth-01",
       "package": "com.google.android.apps.authenticator2",
       "question": "How does Google Authenticator generate TOTP or HOTP one-time passcodes?",
-      "expected_files": ["Otp", "Totp", "Passcode", "Counter"],
+      "expected_files": ["Otp", "Totp", "Passcode", "Counter", "jpq"],
       "expected_keywords": ["otp"]
     },
     {
