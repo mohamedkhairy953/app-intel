@@ -245,3 +245,14 @@ def test_estimate_reports_files_and_cost_without_calling_a_model(conn, seed_vers
     assert est.files == 3
     assert est.input_tokens > 0
     assert est.cost_usd > 0
+
+
+def test_select_files_prefix_limits_the_run(conn, seed_version):
+    app_dir = seed_version()
+    version = db.resolve_version(conn, "com.example.demo")
+    add_class(conn, version.version_id, app_dir, "com.app.One", "com/app/One.java", big("One"))
+    add_class(conn, version.version_id, app_dir, "com.lib.Two", "com/lib/Two.java", big("Two"))
+
+    jobs, _ = select_files(conn, app_dir, version.version_id, prefix="com/app/")
+
+    assert [j.file for j in jobs] == ["com/app/One.java"]

@@ -20,7 +20,7 @@ HEAD_CHARS = 4500
 PACK_CHARS = 12000
 EMBED_BATCH = 64
 OUTPUT_TOKENS_PER_FILE = 90
-CHARS_PER_TOKEN = 3.5
+CHARS_PER_TOKEN = 2.3  # measured: Java source tokenizes at roughly 2-2.5 chars per token
 
 _GENERATED_SUFFIXES = ("Binding", "Directions", "Args")
 _SIGNATURE_RE = re.compile(
@@ -97,9 +97,12 @@ def condense(text: str) -> str:
 
 
 def select_files(
-    conn: psycopg.Connection, app_dir: Path, version_id: int
+    conn: psycopg.Connection, app_dir: Path, version_id: int, prefix: str | None = None
 ) -> tuple[list[FileJob], SelectionStats]:
-    """Return the files worth summarizing for one version, skipping ones already summarized."""
+    """Return the files worth summarizing for one version, skipping ones already summarized.
+
+    `prefix` limits the run to files whose path starts with it (for example an app's own package).
+    """
     stats = SelectionStats()
     rows = conn.execute(
         """
@@ -107,10 +110,10 @@ def select_files(
                EXISTS (SELECT 1 FROM class_summaries s
                        WHERE s.version_id = c.version_id AND s.file = c.file)
         FROM classes c
-        WHERE c.version_id = %s
+        WHERE c.version_id = %s AND (%s::text IS NULL OR c.file LIKE %s)
         ORDER BY c.file, length(c.name), c.name
         """,
-        (version_id,),
+        (version_id, prefix, (prefix or "").replace("\\", "/").replace("%", "").replace("_", "\\_") + "%"),
     ).fetchall()
     jobs: list[FileJob] = []
     for file, class_name, done in rows:
@@ -190,9 +193,14 @@ def parse_reply(text: str, expected: set[str]) -> dict[str, tuple[str, str]]:
 
 
 def estimate(
-    conn: psycopg.Connection, sources_root: Path, version: db.AnalyzedVersion, *, model_name: str
+    conn: psycopg.Connection,
+    sources_root: Path,
+    version: db.AnalyzedVersion,
+    *,
+    model_name: str,
+    prefix: str | None = None,
 ) -> Estimate:
-    jobs, stats = select_files(conn, Path(sources_root) / version.source_dir, version.version_id)
+    jobs, stats = select_files(conn, Path(sources_root) / version.source_dir, version.version_id, prefix)
     chars = sum(len(j.text) for j in jobs) + 400 * len(pack(jobs))
     in_tokens = int(chars / CHARS_PER_TOKEN)
     out_tokens = OUTPUT_TOKENS_PER_FILE * len(jobs)
@@ -233,10 +241,11 @@ def summarize_version(
     limit: int | None = None,
     workers: int = 6,
     embedder: Embedder | None = None,
+    prefix: str | None = None,
 ) -> SummarizeReport:
     """Summarize the version's meaningful files, store the rows, then embed them."""
     report = SummarizeReport()
-    jobs, _ = select_files(conn, Path(sources_root) / version.source_dir, version.version_id)
+    jobs, _ = select_files(conn, Path(sources_root) / version.source_dir, version.version_id, prefix)
     if limit is not None:
         jobs = jobs[:limit]
     report.files_selected = len(jobs)

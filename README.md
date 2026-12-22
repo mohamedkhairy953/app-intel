@@ -4,7 +4,7 @@ Crawl Android apps every month, decompile them, store each app's source code,
 and let analysts ask an LLM how any app implements something. Answers point to
 the exact source location (`file:line`).
 
-**Status:** pilot in progress. Discover, Acquire, Analyze, code search, the call graph and Ask (CLI and desktop app) work end to end; LLM summaries and embeddings are next.
+**Status:** pilot in progress. Discover, Acquire, Analyze, code search, the call graph and Ask (CLI and desktop app) work end to end; LLM summaries and embeddings work per app (`summarize`); a real quality check on obfuscated apps is next.
 **Full design:** [`docs/system-design.html`](docs/system-design.html), with the
 architecture diagram, technologies, capacity estimates and risks.
 
@@ -27,6 +27,7 @@ uv run app-intel callees <package> <target>          # find static callees
 uv run app-intel status                              # list every known version and where it stands
 uv run app-intel ask <package> "<question>"          # ask how an app implements something (needs a Gemini key)
 uv run app-intel eval                                # score ask against eval/questions.json
+uv run app-intel summarize <package> [--estimate] [--limit N] [--prefix P]   # LLM-summarize files + embed them; enables semantic_search
 uv run app-intel-gui                                 # desktop window for ask: pick an app, type a question
 uv run pytest                                        # tests; they use a separate app_intel_test database
 ```
@@ -60,7 +61,7 @@ uv run pytest                                        # tests; they use a separat
 | Analyze, with facts in PostgreSQL | Working |
 | Deep index — code search & call graph | Working |
 | Ask (CLI `ask`, `eval`, and desktop app) | Working |
-| Deep index — summaries & embeddings | Not started |
+| Deep index — summaries & embeddings | Working, one app at a time (`app-intel summarize`) |
 
 ## What we're building
 

@@ -18,12 +18,14 @@ from app_intel.budget import BudgetExceededError, total_spend_usd
 from app_intel.callgraph import CallGraphError, CallHop, find_callees, find_callers
 from app_intel.dex import DexCallGraphExtractor
 from app_intel.discover import discover
+from app_intel.embeddings import default_embedder
 from app_intel.eval import load_questions, run_eval
 from app_intel.index import DeepIndexError, build_deep_index
 from app_intel.jadx import JadxDecompiler
 from app_intel.playstore import fetch_listing
 from app_intel.search import RipgrepSearcher, SearchError, search_code
 from app_intel.settings import Settings, load_settings
+from app_intel import summarize as summarize_mod
 
 
 def _discover(conn: psycopg.Connection, settings: Settings, _args: argparse.Namespace) -> int:
@@ -238,6 +240,62 @@ def _ask(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace)
     return 0 if not result.citations.invalid else 1
 
 
+def _summarize(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace) -> int:
+    model_name = args.model or settings.ask_model
+    try:
+        version = db.resolve_version(conn, args.package, version_name=args.version)
+    except db.VersionNotFoundError as exc:
+        print(exc)
+        return 1
+
+    est = summarize_mod.estimate(
+        conn, settings.sources_dir, version, model_name=model_name, prefix=args.prefix
+    )
+    s = est.stats
+    print(
+        f"{version.package} {version.version_name}: {est.files} files to summarize "
+        f"(skipped: {s.generated} generated, {s.too_small} too small, {s.already_done} already done, "
+        f"{s.missing} missing)"
+    )
+    print(
+        f"estimate with {model_name}: ~{est.input_tokens:,} in / ~{est.output_tokens:,} out tokens, "
+        f"~${est.cost_usd:.2f}"
+    )
+    if args.estimate:
+        return 0
+
+    try:
+        _, model = build_ask_dependencies(settings)
+    except MissingApiKeyError as exc:
+        print(exc)
+        return 2
+    budget = settings.budget_usd if args.budget is None else args.budget
+    try:
+        embedder = default_embedder()
+    except RuntimeError as exc:
+        print(exc)
+        return 1
+
+    report = summarize_mod.summarize_version(
+        conn,
+        settings.sources_dir,
+        model,
+        version,
+        model_name=model_name,
+        budget_usd=budget,
+        limit=args.limit,
+        embedder=embedder,
+        prefix=args.prefix,
+    )
+    print(
+        f"summarized {report.summarized} | failed {report.failed} | embedded {report.embedded} | "
+        f"{report.input_tokens:,} in / {report.output_tokens:,} out | ${report.cost_usd:.4f}"
+    )
+    if report.error:
+        print(report.error)
+    return 1 if report.stopped_by_budget or report.error else 0
+
+
 def _eval(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace) -> int:
     try:
         searcher, model = build_ask_dependencies(settings)
@@ -419,6 +477,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-escalate", action="store_true", help="Disable automatic escalation")
     p.add_argument("--budget", type=float, help="Override hard cumulative LLM spend cap in USD")
     p.set_defaults(handler=_eval)
+
+    p = subcommands.add_parser(
+        "summarize",
+        help="Summarize an app's meaningful source files with an LLM and embed them for semantic_search",
+    )
+    p.add_argument("package")
+    p.add_argument("--version", help="Version name (default: newest analyzed)")
+    p.add_argument("--estimate", action="store_true", help="Only print the file count and projected cost")
+    p.add_argument("--limit", type=int, help="Summarize at most N files")
+    p.add_argument("--prefix", help="Only files whose path starts with this, e.g. com/example/app/")
+    p.add_argument("--model", help="Override the summarizing model")
+    p.add_argument("--budget", type=float, help="Override hard cumulative LLM spend cap in USD")
+    p.set_defaults(handler=_summarize)
 
     p = subcommands.add_parser("status", help="Show every known version and where it stands")
     p.set_defaults(handler=_status)
