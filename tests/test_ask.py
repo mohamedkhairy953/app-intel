@@ -311,3 +311,38 @@ def test_settings_budget_parsing(tmp_path: Path):
     assert load_settings(env={}, project_dir=tmp_path).budget_usd == 15.0
     assert load_settings(env={"APP_INTEL_BUDGET_USD": "5.5"}, project_dir=tmp_path).budget_usd == 5.5
     assert load_settings(env={"APP_INTEL_BUDGET_USD": "off"}, project_dir=tmp_path).budget_usd is None
+
+
+def test_semantic_search_tool_returns_hits(conn, seed_version, fake_embedder):
+    from app_intel import db
+    from app_intel.embeddings import vector_literal
+
+    app_dir = seed_version()
+    version = db.resolve_version(conn, "com.example.demo")
+    vec = fake_embedder.embed(["TotpCodeGenerator (a.b.c): makes one time password codes"])[0]
+    conn.execute(
+        """INSERT INTO class_summaries (version_id, file, class_name, suggested_name, summary, model, embedding)
+           VALUES (%s, 'a/b/c.java', 'a.b.c', 'TotpCodeGenerator', 'makes one time password codes', 'm', %s::vector)""",
+        (version.version_id, vector_literal(vec)),
+    )
+    conn.commit()
+    toolbox = AppToolbox(conn, version, app_dir, RipgrepSearcher(), embedder=fake_embedder)
+
+    result, summary = toolbox.dispatch("semantic_search", {"query": "one time password"})
+
+    assert result["results"][0]["file"] == "a/b/c.java"
+    assert result["results"][0]["suggested_name"] == "TotpCodeGenerator"
+    assert summary == "1 results"
+
+
+def test_semantic_search_tool_explains_when_there_are_no_summaries(conn, seed_version, fake_embedder):
+    from app_intel import db
+
+    app_dir = seed_version()
+    version = db.resolve_version(conn, "com.example.demo")
+    toolbox = AppToolbox(conn, version, app_dir, RipgrepSearcher(), embedder=fake_embedder)
+
+    result, _ = toolbox.dispatch("semantic_search", {"query": "anything"})
+
+    assert result["results"] == []
+    assert "app-intel summarize" in result["note"]

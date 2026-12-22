@@ -12,7 +12,9 @@ from app_intel import db
 from app_intel.budget import BudgetExceededError, check_budget, record_usage
 from app_intel.callgraph import CallGraphError, find_callees, find_callers
 from app_intel.citations import CitationReport, verify_citations
+from app_intel.embeddings import Embedder, default_embedder
 from app_intel.search import CodeSearcher, SearchError
+from app_intel.semantic import count_summaries, semantic_search
 
 MAX_READ_LINES = 200
 MAX_TOOL_TURNS = 12
@@ -33,7 +35,7 @@ SYSTEM_PROMPT = """You are an Android reverse-engineering analyst answering ques
 Rules:
 1. Always inspect the app using the provided tools before answering. Never guess class names, method names, or line numbers.
 2. Every factual claim about implementation MUST cite the exact relative file path and 1-indexed line number in the form `path/to/File.java:123` (or `AndroidManifest.xml:15`).
-3. Use `search_code` and `find_classes` to locate entry points, `read_file` to inspect exact lines before citing them, `find_callers` / `find_callees` to trace control flow, and `get_manifest` / `query_facts` for manifest, permissions, SDKs, URLs, and strings.
+3. Use `search_code` and `find_classes` to locate entry points, `read_file` to inspect exact lines before citing them, `find_callers` / `find_callees` to trace control flow, and `get_manifest` / `query_facts` for manifest, permissions, SDKs, URLs, and strings. When class names look obfuscated, try `semantic_search` first to find files by what they do, then `read_file` them.
 4. Keep your answer concise, direct, and grounded strictly in what you read. If the evidence is incomplete or ambiguous, say so explicitly."""
 
 
@@ -120,6 +122,18 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "semantic_search",
+        "description": "Find source files by what they DO, using LLM summaries of the code. Best for obfuscated apps where class names are meaningless. Returns file, class name, a suggested readable name and a summary. Always `read_file` a hit before citing it.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {"type": "STRING", "description": "What the code does, in plain English"},
+                "limit": {"type": "INTEGER", "description": "Max results to return (default 8)"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
         "name": "find_classes",
         "description": "Search the app's class catalog by substring (case-insensitive) and return class names with their relative file paths.",
         "parameters": {
@@ -195,16 +209,19 @@ class AppToolbox:
         version: db.AnalyzedVersion,
         app_dir: Path,
         searcher: CodeSearcher,
+        embedder: Embedder | None = None,
     ):
         self.conn = conn
         self.version = version
         self.app_dir = Path(app_dir).resolve()
         self.searcher = searcher
+        self.embedder = embedder
 
     def dispatch(self, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], str]:
         handlers = {
             "search_code": self._search_code,
             "read_file": self._read_file,
+            "semantic_search": self._semantic_search,
             "find_classes": self._find_classes,
             "find_callers": self._find_callers,
             "find_callees": self._find_callees,
@@ -235,7 +252,35 @@ class AppToolbox:
             return f"{len(result.get('permissions', []))} perms, {len(result.get('components', []))} components"
         if name == "query_facts":
             return f"{len(result.get('rows', []))} rows"
+        if name == "semantic_search":
+            return f"{len(result.get('results', []))} results"
         return "ok"
+
+    def _semantic_search(self, args: dict[str, Any]) -> dict[str, Any]:
+        query = str(args.get("query", "")).strip()
+        if not query:
+            return {"error": "query is required"}
+        if count_summaries(self.conn, self.version.version_id) == 0:
+            return {
+                "results": [],
+                "note": f"No summaries for this app yet. Run: app-intel summarize {self.version.package}. "
+                "Use search_code or find_classes instead.",
+            }
+        embedder = self.embedder or default_embedder()
+        limit = max(1, min(int(args.get("limit", 8)), 25))
+        hits = semantic_search(self.conn, embedder, self.version.version_id, query, limit)
+        return {
+            "results": [
+                {
+                    "file": h.file,
+                    "class_name": h.class_name,
+                    "suggested_name": h.suggested_name,
+                    "summary": h.summary,
+                    "similarity": round(h.similarity, 3),
+                }
+                for h in hits
+            ]
+        }
 
     def _search_code(self, args: dict[str, Any]) -> dict[str, Any]:
         pattern = str(args.get("pattern", "")).strip()
@@ -492,7 +537,7 @@ class GeminiAskModel:
         ]
         config = types.GenerateContentConfig(
             system_instruction=system_prompt,
-            tools=[types.Tool(function_declarations=declarations)],
+            tools=[types.Tool(function_declarations=declarations)] if declarations else None,
             temperature=0.1,
         )
         return {"model": model_name, "config": config, "contents": []}
@@ -624,6 +669,7 @@ def ask_app(
     escalate_model: str | None = "gemini-3.5-flash",
     max_turns: int = MAX_TOOL_TURNS,
     budget_usd: float | None = None,
+    embedder: Embedder | None = None,
 ) -> AskResult:
     """Answer `question` about `package` with verified `file:line` citations."""
     t0 = time.perf_counter()
@@ -637,7 +683,7 @@ def ask_app(
     if not app_dir.is_dir():
         raise AskError(f"Source directory missing for {version.package}: {app_dir}")
 
-    toolbox = AppToolbox(conn, version, app_dir, searcher)
+    toolbox = AppToolbox(conn, version, app_dir, searcher, embedder=embedder)
     prompt = f"App: {version.package} (version {version.version_name})\nQuestion: {question}"
 
     answer, records, in_tok, out_tok = _run_loop(
