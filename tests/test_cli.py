@@ -278,3 +278,9 @@ def test_index_callers_callees_and_status(project, fake_store, monkeypatch, caps
     status_out = capsys.readouterr().out
     assert "indexed" in status_out
 
+
+
+def test_summarize_takes_a_workers_option_that_defaults_to_six():
+    parser = cli._build_parser()
+    assert parser.parse_args(["summarize", "com.example.app"]).workers == 6
+    assert parser.parse_args(["summarize", "com.example.app", "--workers", "1"]).workers == 1

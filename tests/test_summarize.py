@@ -5,6 +5,7 @@ from app_intel import db
 from app_intel.ask import AskError, ModelTurn
 from app_intel.summarize import (
     MAX_SEND_CHARS,
+    RATE_LIMIT_WAITS,
     FileJob,
     build_prompt,
     condense,
@@ -256,3 +257,49 @@ def test_select_files_prefix_limits_the_run(conn, seed_version):
     jobs, _ = select_files(conn, app_dir, version.version_id, prefix="com/app/")
 
     assert [j.file for j in jobs] == ["com/app/One.java"]
+
+
+class RateLimitedModel(FakeSummaryModel):
+    """Raises a rate-limit error for the first `blocked` sends, then behaves normally."""
+
+    def __init__(self, blocked):
+        super().__init__()
+        self.blocked = blocked
+
+    def send(self, session, user_message=None, tool_results=None):
+        if self.blocked > 0:
+            self.blocked -= 1
+            raise AskError("Gemini API call failed (m): 429 RESOURCE_EXHAUSTED. rate-limited")
+        return super().send(session, user_message=user_message, tool_results=tool_results)
+
+
+def test_a_rate_limited_request_waits_and_retries(conn, seed_version, tmp_path, fake_embedder):
+    app_dir, version = seed_three(conn, seed_version)
+    waits = []
+    report = summarize_version(
+        conn, tmp_path, RateLimitedModel(blocked=2), version,
+        model_name="gemini-3.5-flash-lite", workers=1, embedder=fake_embedder, sleep=waits.append,
+    )
+    assert report.summarized == 3 and report.failed == 0 and report.error is None
+    assert waits == list(RATE_LIMIT_WAITS[:2])
+
+
+def test_a_rate_limit_that_never_clears_stops_the_run(conn, seed_version, tmp_path, fake_embedder):
+    app_dir, version = seed_three(conn, seed_version)
+    waits = []
+    report = summarize_version(
+        conn, tmp_path, RateLimitedModel(blocked=1000), version,
+        model_name="gemini-3.5-flash-lite", workers=1, embedder=fake_embedder, sleep=waits.append,
+    )
+    assert report.summarized == 0 and report.failed == 3 and "429" in report.error
+    assert waits == list(RATE_LIMIT_WAITS)
+
+
+def test_other_model_errors_are_not_retried(conn, seed_version, tmp_path, fake_embedder):
+    app_dir, version = seed_three(conn, seed_version)
+    waits = []
+    summarize_version(
+        conn, tmp_path, FakeSummaryModel(fail=True), version,
+        model_name="gemini-3.5-flash-lite", workers=1, embedder=fake_embedder, sleep=waits.append,
+    )
+    assert waits == []

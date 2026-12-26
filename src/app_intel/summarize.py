@@ -2,6 +2,8 @@
 
 import json
 import re
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +23,8 @@ PACK_CHARS = 12000
 EMBED_BATCH = 64
 OUTPUT_TOKENS_PER_FILE = 90
 CHARS_PER_TOKEN = 2.3  # measured: Java source tokenizes at roughly 2-2.5 chars per token
+# Seconds to wait before each retry of a rate-limited request; after the last one the call fails.
+RATE_LIMIT_WAITS = (30.0, 60.0, 120.0, 240.0, 480.0)
 
 _GENERATED_SUFFIXES = ("Binding", "Directions", "Args")
 _SIGNATURE_RE = re.compile(
@@ -207,23 +211,37 @@ def estimate(
     return Estimate(len(jobs), in_tokens, out_tokens, estimate_cost(model_name, in_tokens, out_tokens), stats)
 
 
+def is_rate_limited(exc: Exception) -> bool:
+    text = str(exc)
+    return "429" in text or "RESOURCE_EXHAUSTED" in text or "rate limit" in text.lower()
+
+
 def _call(
-    model: AskModel, model_name: str, batch: list[FileJob]
+    model: AskModel, model_name: str, batch: list[FileJob], sleep: Callable[[float], None] = time.sleep
 ) -> tuple[dict[str, tuple[str, str]], int, int]:
-    session = model.start_session(model_name, SYSTEM_PROMPT, [])
-    turn = model.send(session, user_message=build_prompt(batch))
+    """Send one batch. A rate-limited request waits and retries, with longer waits each time."""
+    prompt = build_prompt(batch)
+    for wait in (*RATE_LIMIT_WAITS, None):
+        try:
+            session = model.start_session(model_name, SYSTEM_PROMPT, [])
+            turn = model.send(session, user_message=prompt)
+            break
+        except AskError as exc:
+            if wait is None or not is_rate_limited(exc):
+                raise
+            sleep(wait)
     return parse_reply(turn.text or "", {j.file for j in batch}), turn.input_tokens, turn.output_tokens
 
 
 def _run_batch(
-    model: AskModel, model_name: str, batch: list[FileJob]
+    model: AskModel, model_name: str, batch: list[FileJob], sleep: Callable[[float], None] = time.sleep
 ) -> tuple[dict[str, tuple[str, str]], int, int]:
     """Summarize a batch; files the model skipped are retried one at a time."""
-    results, in_tok, out_tok = _call(model, model_name, batch)
+    results, in_tok, out_tok = _call(model, model_name, batch, sleep)
     if len(batch) > 1:
         for item in batch:
             if item.file not in results:
-                single, i, o = _call(model, model_name, [item])
+                single, i, o = _call(model, model_name, [item], sleep)
                 results.update(single)
                 in_tok += i
                 out_tok += o
@@ -242,6 +260,7 @@ def summarize_version(
     workers: int = 6,
     embedder: Embedder | None = None,
     prefix: str | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> SummarizeReport:
     """Summarize the version's meaningful files, store the rows, then embed them."""
     report = SummarizeReport()
@@ -261,7 +280,7 @@ def summarize_version(
                 report.stopped_by_budget = True
                 report.error = str(exc)
                 break
-            futures = [pool.submit(_run_batch, model, model_name, b) for b in wave]
+            futures = [pool.submit(_run_batch, model, model_name, b, sleep) for b in wave]
             wave_failed = 0
             for batch, future in zip(wave, futures):
                 try:

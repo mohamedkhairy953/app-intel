@@ -284,6 +284,7 @@ def _summarize(conn: psycopg.Connection, settings: Settings, args: argparse.Name
         model_name=model_name,
         budget_usd=budget,
         limit=args.limit,
+        workers=max(1, args.workers),
         embedder=embedder,
         prefix=args.prefix,
     )
@@ -489,6 +490,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--prefix", help="Only files whose path starts with this, e.g. com/example/app/")
     p.add_argument("--model", help="Override the summarizing model")
     p.add_argument("--budget", type=float, help="Override hard cumulative LLM spend cap in USD")
+    p.add_argument(
+        "--workers",
+        type=int,
+        default=6,
+        help="Parallel LLM requests (default 6); use 1 when the provider rate-limits bursts",
+    )
     p.set_defaults(handler=_summarize)
 
     p = subcommands.add_parser("status", help="Show every known version and where it stands")
