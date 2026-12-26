@@ -175,6 +175,48 @@
       "question": "Does Duolingo request calendar access or read the advertising ID? Which permissions show that?",
       "expected_files": ["AndroidManifest.xml"],
       "expected_keywords": ["READ_CALENDAR", "AD_ID"]
+    },
+    {
+      "id": "keep-03",
+      "package": "com.google.android.keep",
+      "question": "Which Google OAuth scopes does Google Keep ask for when it gets an auth token for its backend API client?",
+      "expected_files": ["defpackage/hvp.java", "defpackage/ifm.java"],
+      "expected_keywords": ["memento"]
+    },
+    {
+      "id": "keep-04",
+      "package": "com.google.android.keep",
+      "question": "Where does Google Keep create its local SQLite tables for notes, labels and sharing, and what are the main tables called?",
+      "expected_files": ["defpackage/hxb.java", "defpackage/hzh.java"],
+      "expected_keywords": ["tree_entity"]
+    },
+    {
+      "id": "keep-05",
+      "package": "com.google.android.keep",
+      "question": "Does Google Keep talk to a generative-AI backend? Which server host does it use, and where is it set?",
+      "expected_files": ["defpackage/tgv.java"],
+      "expected_keywords": ["appsgenaiserver"]
+    },
+    {
+      "id": "duolingo-04",
+      "package": "com.duolingo",
+      "question": "How does Duolingo initialise the Zendesk support SDK, and which Zendesk hosts does it point at?",
+      "expected_files": ["defpackage/adg0.java", "defpackage/d62.java"],
+      "expected_keywords": ["zendesk"]
+    },
+    {
+      "id": "duolingo-05",
+      "package": "com.duolingo",
+      "question": "Where does Duolingo create the local database table that stores DuoRadio sessions?",
+      "expected_files": ["defpackage/y5k.java"],
+      "expected_keywords": ["duoRadioSession"]
+    },
+    {
+      "id": "duolingo-06",
+      "package": "com.duolingo",
+      "question": "Where does Duolingo build its login request, and which API path does it call?",
+      "expected_files": ["defpackage/p9p.java"],
+      "expected_keywords": ["/login"]
     }
   ]
 }

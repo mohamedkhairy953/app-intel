@@ -243,7 +243,7 @@ def test_settings_resolves_gemini_key_from_file_or_env(tmp_path: Path):
 
 def test_pilot_eval_questions_json_loads_cleanly():
     questions = load_questions(Path("eval/questions.json"))
-    assert len(questions) == 25
+    assert len(questions) == 31
     assert estimate_cost("gemini-2.5-flash-lite", 1_000_000, 1_000_000) == 0.50
 
 
