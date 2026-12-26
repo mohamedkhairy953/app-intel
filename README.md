@@ -4,7 +4,7 @@ Crawl Android apps every month, decompile them, store each app's source code,
 and let analysts ask an LLM how any app implements something. Answers point to
 the exact source location (`file:line`).
 
-**Status:** pilot in progress. Discover, Acquire, Analyze, code search, the call graph and Ask (CLI and desktop app) work end to end; LLM summaries and embeddings work per app (`summarize`). The eval scores 26 of 31 questions, 13 of 15 on obfuscated apps (see [Pilot results](#pilot-results-2026-12-26)). Summaries for Keep and Duolingo are unfinished: the Gemini project has exceeded its monthly spending cap.
+**Status:** pilot in progress. Discover, Acquire, Analyze, code search, the call graph and Ask (CLI and desktop app) work end to end; LLM summaries and embeddings work per app (`summarize`). The eval scores 26 of 31 questions, 13 of 15 on obfuscated apps (see [Pilot results](#pilot-results-2026-12-26)). Authenticator, Keep and Duolingo's own package are summarized, and 58% of Duolingo's obfuscated `defpackage/` code; the five open-source apps are not. Gemini is blocked until the project's $20 monthly spend cap resets or is raised.
 **Full design:** [`docs/system-design.html`](docs/system-design.html), with the
 architecture diagram, technologies, capacity estimates and risks.
 
@@ -61,7 +61,7 @@ uv run pytest                                        # tests; they use a separat
 | Analyze, with facts in PostgreSQL | Working |
 | Deep index — code search & call graph | Working |
 | Ask (CLI `ask`, `eval`, and desktop app) | Working |
-| Deep index — summaries & embeddings | Working, one app at a time (`app-intel summarize`). Done for Authenticator; Keep 45% done; Duolingo barely started |
+| Deep index — summaries & embeddings | Working, one app at a time (`app-intel summarize`). Done for Authenticator, Keep and Duolingo's `com/duolingo/` package; Duolingo's `defpackage/` 58% done |
 
 ## Pilot results (2026-12-26)
 
@@ -99,26 +99,33 @@ The five failures, each re-asked once:
 A pass means the citations are valid, an expected file is cited and the
 expected keywords appear. Nobody has read all 31 answers for correctness.
 
+That run was made before Keep and Duolingo had summaries. Re-running their
+11 questions afterwards scored 10 of 11, up from 9 of 11: `duolingo-02` now
+passes, and `duolingo-05` still fails. Its answer is in `defpackage/`, which
+has no summaries.
+
 **Summaries (`app-intel summarize`, Flash-Lite):**
 
 | App | Files summarized | Cost | Per 1,000 files |
 |---|---|---|---|
 | Authenticator | 5,535 of 5,535 | $1.90 | $0.34 |
-| Keep | 5,177 of 11,586 | $1.94 | $0.38 |
-| Duolingo (`com/duolingo/` only) | 20 of 7,391 | $0.01 | |
+| Keep | 11,585 of 11,586 | $4.30 | $0.37 |
+| Duolingo, `com/duolingo/` | 7,390 of 7,391 | $3.42 | $0.46 |
+| Duolingo, `defpackage/` | 21,253 of 36,432 | $7.60 | $0.36 |
 
-- Keep and Duolingo stopped on Gemini 429s. The first ones said the Google
-  project was rate-limited to stay under its monthly spending cap; the last
-  said the project has exceeded that cap. Rerunning `summarize` continues
-  where it stopped once the cap is raised in AI Studio or the month rolls
-  over.
-- `summarize` now waits and retries on a rate-limit error (30 s, then 1, 2, 4
-  and 8 minutes) before giving up, and `--workers 1` sends one request at a
-  time.
-- Estimated cost to finish: about $2.40 for Keep at the measured rate, and
-  $4.35 by the tool's estimate for Duolingo's `com/duolingo/` package.
-- Duolingo's obfuscated code is 49,435 files under `defpackage/`. It has no
-  estimate yet and will not fit under the $15 local cap.
+- The Google project has a monthly spend cap. Runs stopped at the first cap
+  of $5, then at $20 (`403 Spend cap breached`), which is where the
+  `defpackage/` run ended. Rerunning `summarize` continues where it stopped
+  once the cap resets on the 1st or is raised.
+- `summarize` waits and retries on a rate-limit error (30 s, then 1, 2, 4 and
+  8 minutes) before giving up, and `--workers N` sets how many requests run
+  in parallel.
+- Not summarized yet: 15,179 Duolingo `defpackage/` files (about $5.50 at the
+  measured rate), Duolingo's bundled third-party code, and the five
+  open-source apps (about $27 together by the tool's estimate).
+- This project's cost figures are estimates. Against Google's spend page they
+  ran high while Ask dominated ($7.11 here for $5.08 there) and low for the
+  last summarize run ($7.60 here for about $8.90 there).
 - Spot check of 10 random Authenticator summaries against the source: all 10
   describe the code's structure correctly; 3 add a domain label the file does
   not support (for example "memory monitor" for a class that only cancels two
@@ -132,7 +139,7 @@ expected keywords appear. Nobody has read all 31 answers for correctness.
 | Decompiled source, app's own code only | 1,135 MB |
 | PostgreSQL | 1.43 GB, of which `call_edges` 658 MB and `methods` 637 MB |
 
-**LLM spend so far:** $7.11 of the $15 local cap, by this project's own estimate.
+**LLM spend so far:** $20.99 by this project's own estimate; Google's cap of $20 for December is used up. The local cap was raised per run with `--budget`; the default is still $15.
 
 ## What we're building
 
