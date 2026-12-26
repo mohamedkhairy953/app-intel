@@ -4,7 +4,7 @@ Crawl Android apps every month, decompile them, store each app's source code,
 and let analysts ask an LLM how any app implements something. Answers point to
 the exact source location (`file:line`).
 
-**Status:** pilot in progress. Discover, Acquire, Analyze, code search, the call graph and Ask (CLI and desktop app) work end to end; LLM summaries and embeddings work per app (`summarize`); a real quality check on obfuscated apps is next.
+**Status:** pilot in progress. Discover, Acquire, Analyze, code search, the call graph and Ask (CLI and desktop app) work end to end; LLM summaries and embeddings work per app (`summarize`). The eval scores 26 of 31 questions, 13 of 15 on obfuscated apps (see [Pilot results](#pilot-results-2026-12-26)). Summaries for Keep and Duolingo are unfinished: the Gemini project has exceeded its monthly spending cap.
 **Full design:** [`docs/system-design.html`](docs/system-design.html), with the
 architecture diagram, technologies, capacity estimates and risks.
 
@@ -27,7 +27,7 @@ uv run app-intel callees <package> <target>          # find static callees
 uv run app-intel status                              # list every known version and where it stands
 uv run app-intel ask <package> "<question>"          # ask how an app implements something (needs a Gemini key)
 uv run app-intel eval                                # score ask against eval/questions.json
-uv run app-intel summarize <package> [--estimate] [--limit N] [--prefix P]   # LLM-summarize files + embed them; enables semantic_search
+uv run app-intel summarize <package> [--estimate] [--limit N] [--prefix P] [--workers N]   # LLM-summarize files + embed them; enables semantic_search
 uv run app-intel-gui                                 # desktop window for ask: pick an app, type a question
 uv run pytest                                        # tests; they use a separate app_intel_test database
 ```
@@ -61,7 +61,78 @@ uv run pytest                                        # tests; they use a separat
 | Analyze, with facts in PostgreSQL | Working |
 | Deep index — code search & call graph | Working |
 | Ask (CLI `ask`, `eval`, and desktop app) | Working |
-| Deep index — summaries & embeddings | Working, one app at a time (`app-intel summarize`) |
+| Deep index — summaries & embeddings | Working, one app at a time (`app-intel summarize`). Done for Authenticator; Keep 45% done; Duolingo barely started |
+
+## Pilot results (2026-12-26)
+
+Models: Gemini 3.5 Flash-Lite, escalating to Gemini 3.5 Flash. The pilot has
+not run on Claude Haiku 5.5 yet. Costs are this project's own estimates from
+token counts (`llm_usage`), priced on the high side; they are not billing
+figures.
+
+**Ask, scored by `app-intel eval` on `eval/questions.json` (31 questions):**
+
+| | Result |
+|---|---|
+| Passed | 26 of 31 |
+| Answers with only valid citations | 31 of 31 |
+| Open-source apps (Signal, Wikipedia, Telegram, K-9, Element) | 13 of 16 |
+| Obfuscated apps (Authenticator, Keep, Duolingo) | 13 of 15 |
+| Tokens for the whole run | 2.32M in, 30k out |
+| Cost for the whole run | $1.43, about $0.046 a question |
+| Answered by Flash-Lite alone (28 questions) | about $0.02 each |
+| Escalated to Flash (3 questions) | $0.21 to $0.40 each |
+
+The five failures, each re-asked once:
+
+- `duolingo-02`: wrong. It said there is no local request queue; the code has
+  `QueuedRequestDatabase`.
+- `element-02`: shallow. It cited only manifest entries for the key-backup
+  screens, not the crypto code.
+- `duolingo-05`: failed on Flash-Lite, correct on the second try after
+  escalating ($0.36).
+- `signal-01`: correct on the second try, so the first failure was run-to-run
+  variance.
+- `wiki-03`: broadly correct, but answered from the MapLibre library's files
+  rather than the app's own code.
+
+A pass means the citations are valid, an expected file is cited and the
+expected keywords appear. Nobody has read all 31 answers for correctness.
+
+**Summaries (`app-intel summarize`, Flash-Lite):**
+
+| App | Files summarized | Cost | Per 1,000 files |
+|---|---|---|---|
+| Authenticator | 5,535 of 5,535 | $1.90 | $0.34 |
+| Keep | 5,177 of 11,586 | $1.94 | $0.38 |
+| Duolingo (`com/duolingo/` only) | 20 of 7,391 | $0.01 | |
+
+- Keep and Duolingo stopped on Gemini 429s. The first ones said the Google
+  project was rate-limited to stay under its monthly spending cap; the last
+  said the project has exceeded that cap. Rerunning `summarize` continues
+  where it stopped once the cap is raised in AI Studio or the month rolls
+  over.
+- `summarize` now waits and retries on a rate-limit error (30 s, then 1, 2, 4
+  and 8 minutes) before giving up, and `--workers 1` sends one request at a
+  time.
+- Estimated cost to finish: about $2.40 for Keep at the measured rate, and
+  $4.35 by the tool's estimate for Duolingo's `com/duolingo/` package.
+- Duolingo's obfuscated code is 49,435 files under `defpackage/`. It has no
+  estimate yet and will not fit under the $15 local cap.
+- Spot check of 10 random Authenticator summaries against the source: all 10
+  describe the code's structure correctly; 3 add a domain label the file does
+  not support (for example "memory monitor" for a class that only cancels two
+  scheduled tasks).
+
+**Storage, for 9 app versions of 8 apps:**
+
+| | Size |
+|---|---|
+| APKs | 467 MB |
+| Decompiled source, app's own code only | 1,135 MB |
+| PostgreSQL | 1.43 GB, of which `call_edges` 658 MB and `methods` 637 MB |
+
+**LLM spend so far:** $7.11 of the $15 local cap, by this project's own estimate.
 
 ## What we're building
 

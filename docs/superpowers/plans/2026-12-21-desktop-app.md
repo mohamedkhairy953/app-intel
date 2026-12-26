@@ -35,7 +35,7 @@
 - Modify: `pyproject.toml`, `tests/conftest.py`
 - Create: `src/app_intel/gui/__init__.py`
 
-- [ ] **Step 1: Add PySide6 and pytest-qt**
+- [x] **Step 1: Add PySide6 and pytest-qt**
 
 Run (from `D:\work\app-intel`):
 ```bash
@@ -45,7 +45,7 @@ uv run python -c "import PySide6; print(PySide6.__version__)"
 ```
 Expected: a version number prints. If `uv add PySide6` fails because no wheel exists for the project's Python (3.14), run `uv python pin 3.13` then `uv sync` and retry.
 
-- [ ] **Step 2: Register the GUI script**
+- [x] **Step 2: Register the GUI script**
 
 In `pyproject.toml`, after the `[project.scripts]` table add:
 ```toml
@@ -53,14 +53,14 @@ In `pyproject.toml`, after the `[project.scripts]` table add:
 app-intel-gui = "app_intel.gui.app:main"
 ```
 
-- [ ] **Step 3: Create the package marker**
+- [x] **Step 3: Create the package marker**
 
 Create `src/app_intel/gui/__init__.py` containing exactly:
 ```python
 """Desktop interface for Ask."""
 ```
 
-- [ ] **Step 4: Offscreen Qt and the seed fixture**
+- [x] **Step 4: Offscreen Qt and the seed fixture**
 
 At the top of `tests/conftest.py`, directly after `import os` and before `import psycopg`, there is nothing to move; add this line right after the imports block (before `TEST_DB_URL`):
 ```python
@@ -116,12 +116,12 @@ def seed_version(conn, tmp_path):
     return _seed
 ```
 
-- [ ] **Step 5: Verify nothing broke**
+- [x] **Step 5: Verify nothing broke**
 
 Run: `uv run pytest -q`
 Expected: `153 passed`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add pyproject.toml uv.lock tests/conftest.py src/app_intel/gui/__init__.py
@@ -136,7 +136,7 @@ git commit -m "Add PySide6, pytest-qt and GUI test scaffolding"
 - Create: `src/app_intel/ask_runtime.py`, `tests/test_ask_runtime.py`
 - Modify: `src/app_intel/cli.py` (`_ask`, around lines 199-212)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/test_ask_runtime.py`:
 ```python
@@ -172,12 +172,12 @@ def test_builds_searcher_and_model(tmp_path, monkeypatch):
     assert searcher.exe
 ```
 
-- [ ] **Step 2: Run it to see it fail**
+- [x] **Step 2: Run it to see it fail**
 
 Run: `uv run pytest tests/test_ask_runtime.py -v`
 Expected: FAIL, `ModuleNotFoundError: app_intel.ask_runtime`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `src/app_intel/ask_runtime.py`:
 ```python
@@ -206,12 +206,12 @@ def build_ask_dependencies(settings: Settings) -> tuple[RipgrepSearcher, GeminiA
     return searcher, GeminiAskModel(api_key)
 ```
 
-- [ ] **Step 4: Run it to see it pass**
+- [x] **Step 4: Run it to see it pass**
 
 Run: `uv run pytest tests/test_ask_runtime.py -v`
 Expected: 2 passed.
 
-- [ ] **Step 5: Move `cli._ask` onto the helper**
+- [x] **Step 5: Move `cli._ask` onto the helper**
 
 In `src/app_intel/cli.py` replace this block at the top of `_ask`:
 ```python
@@ -239,12 +239,12 @@ with:
 ```
 (keep the rest of that last line, `else (args.escalate_model or settings.escalate_model)`, unchanged). Because the block appears twice in `cli.py` (once in `_ask`, once in `_eval`), include the `def _ask(...)` line in the text you replace so it matches once. Add to the imports: `from app_intel.ask_runtime import MissingApiKeyError, build_ask_dependencies`. `_eval` still uses `GeminiAskModel`, `RipgrepSearcher` and `shutil`, so leave those imports.
 
-- [ ] **Step 6: Run the whole suite**
+- [x] **Step 6: Run the whole suite**
 
 Run: `uv run pytest -q`
 Expected: all pass (155).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/app_intel/ask_runtime.py src/app_intel/cli.py tests/test_ask_runtime.py
@@ -259,7 +259,7 @@ git commit -m "Share Ask setup between the CLI and the desktop app"
 - Modify: `src/app_intel/db.py` (append after `resolve_version`)
 - Create: `tests/test_gui_catalog.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/test_gui_catalog.py`:
 ```python
@@ -282,12 +282,12 @@ def test_empty_database_gives_empty_catalog(conn):
     assert db.list_analyzed_versions(conn) == {}
 ```
 
-- [ ] **Step 2: Run it to see it fail**
+- [x] **Step 2: Run it to see it fail**
 
 Run: `uv run pytest tests/test_gui_catalog.py -v`
 Expected: FAIL, `AttributeError: module 'app_intel.db' has no attribute 'list_analyzed_versions'`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Append to `src/app_intel/db.py`:
 ```python
@@ -308,12 +308,12 @@ def list_analyzed_versions(conn: psycopg.Connection) -> dict[str, list[str]]:
     return catalog
 ```
 
-- [ ] **Step 4: Run it to see it pass**
+- [x] **Step 4: Run it to see it pass**
 
 Run: `uv run pytest tests/test_gui_catalog.py -v`
 Expected: 2 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/app_intel/db.py tests/test_gui_catalog.py
@@ -327,7 +327,7 @@ git commit -m "Add list_analyzed_versions for the app pickers"
 **Files:**
 - Create: `src/app_intel/gui/render.py`, `tests/test_gui_render.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/test_gui_render.py`:
 ```python
@@ -400,12 +400,12 @@ def test_status_line_matches_the_cli_format():
     )
 ```
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/test_gui_render.py -v`
 Expected: FAIL, `ModuleNotFoundError: app_intel.gui.render`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `src/app_intel/gui/render.py`:
 ```python
@@ -461,12 +461,12 @@ def status_line(result: AskResult) -> str:
     )
 ```
 
-- [ ] **Step 4: Run them to see them pass**
+- [x] **Step 4: Run them to see them pass**
 
 Run: `uv run pytest tests/test_gui_render.py -v`
 Expected: 7 passed. If the backtick-handling cases fail, the `` `? `` before the lookbehind and after the `(?!\d)` is the part to check against the code above.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/app_intel/gui/render.py tests/test_gui_render.py
@@ -480,7 +480,7 @@ git commit -m "Add citation linking and status line renderers"
 **Files:**
 - Create: `src/app_intel/gui/worker.py`, `tests/test_gui_worker.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/test_gui_worker.py`:
 ```python
@@ -567,12 +567,12 @@ def test_worker_emits_finished_on_success(conn, seed_version, tmp_path, qtbot):
     assert isinstance(blocker.args[0], JobResult)
 ```
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/test_gui_worker.py -v`
 Expected: FAIL, `ModuleNotFoundError: app_intel.gui.worker`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `src/app_intel/gui/worker.py`:
 ```python
@@ -665,12 +665,12 @@ def start_in_thread(worker: QObject) -> QThread:
     return thread
 ```
 
-- [ ] **Step 4: Run them to see them pass**
+- [x] **Step 4: Run them to see them pass**
 
 Run: `uv run pytest tests/test_gui_worker.py -v`
 Expected: 4 passed. (`from conftest import ...` works because `tests/` has no `__init__.py`, so pytest puts it on `sys.path`.)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/app_intel/gui/worker.py tests/test_gui_worker.py
@@ -684,7 +684,7 @@ git commit -m "Add the background Ask worker"
 **Files:**
 - Create: `src/app_intel/gui/source_pane.py`, `tests/test_gui_window.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/test_gui_window.py`:
 ```python
@@ -714,12 +714,12 @@ def test_source_pane_reports_missing_file(qtbot, tmp_path: Path):
     assert "Cannot open Gone.java" in pane.toPlainText()
 ```
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/test_gui_window.py -v`
 Expected: FAIL, `ModuleNotFoundError: app_intel.gui.source_pane`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `src/app_intel/gui/source_pane.py`:
 ```python
@@ -767,12 +767,12 @@ class SourcePane(QPlainTextEdit):
         self.setExtraSelections([highlight])
 ```
 
-- [ ] **Step 4: Run them to see them pass**
+- [x] **Step 4: Run them to see them pass**
 
 Run: `uv run pytest tests/test_gui_window.py -v`
 Expected: 2 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/app_intel/gui/source_pane.py tests/test_gui_window.py
@@ -787,7 +787,7 @@ git commit -m "Add the source pane"
 - Create: `src/app_intel/gui/window.py`
 - Modify: `tests/test_gui_window.py` (append)
 
-- [ ] **Step 1: Append the failing tests**
+- [x] **Step 1: Append the failing tests**
 
 Replace the import lines at the top of `tests/test_gui_window.py` with:
 ```python
@@ -928,12 +928,12 @@ def test_empty_question_is_ignored(qtbot, conn, seed_version, tmp_path):
     assert not window.is_busy
 ```
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/test_gui_window.py -v`
 Expected: FAIL, `ModuleNotFoundError: app_intel.gui.window`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `src/app_intel/gui/window.py`:
 ```python
@@ -1146,12 +1146,12 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 ```
 
-- [ ] **Step 4: Run them to see them pass**
+- [x] **Step 4: Run them to see them pass**
 
 Run: `uv run pytest tests/test_gui_window.py -v`
 Expected: 8 passed. If the `href="cite:..."` assertion fails, print `window.chat.toHtml()` and compare. Qt may percent-encode characters in the link; in that case relax the assertion to check `cite:abc1234567890def/com/example/demo/SyncWorker.java` and `#3` separately, and confirm `open_citation` still gets a path that decodes via `url.path()`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/app_intel/gui/window.py tests/test_gui_window.py
@@ -1166,7 +1166,7 @@ git commit -m "Add the main window"
 - Create: `src/app_intel/gui/app.py`
 - Modify: `README.md`, `docs/superpowers/specs/2026-12-21-desktop-app-design.md`
 
-- [ ] **Step 1: Entry point**
+- [x] **Step 1: Entry point**
 
 Create `src/app_intel/gui/app.py`:
 ```python
@@ -1194,7 +1194,7 @@ if __name__ == "__main__":
     raise SystemExit(main())
 ```
 
-- [ ] **Step 2: Reinstall so the script exists, and open the window offscreen as a smoke check**
+- [x] **Step 2: Reinstall so the script exists, and open the window offscreen as a smoke check**
 
 PostgreSQL must be running. Run:
 ```bash
@@ -1203,7 +1203,7 @@ QT_QPA_PLATFORM=offscreen uv run python -c "from pathlib import Path; from PySid
 ```
 Expected: `apps: 8 | notice: none`.
 
-- [ ] **Step 3: Update the README**
+- [x] **Step 3: Update the README**
 
 In `README.md`: change the `**Status:**` line to say Discover, Acquire, Analyze, code search, the call graph and Ask (CLI and desktop app) work end to end, with LLM summaries and embeddings next; replace the table row `| Deep index — summaries & embeddings, Ask | Not started |` with
 ```
@@ -1217,22 +1217,22 @@ uv run app-intel eval                                # score ask against eval/qu
 uv run app-intel-gui                                 # desktop window for ask: pick an app, type a question
 ```
 
-- [ ] **Step 4: Update the spec to match what was built**
+- [x] **Step 4: Update the spec to match what was built**
 
 In `docs/superpowers/specs/2026-12-21-desktop-app-design.md` replace the line `  - Invalid citations are shown, flagged in red, never hidden.` with `  - Invalid citations are shown struck through with a warning mark, never hidden.` and add the row `| `source_pane.py` | Read-only source viewer that highlights the cited line. |` after the `window.py` row of the code-layout table.
 
-- [ ] **Step 5: Full test run**
+- [x] **Step 5: Full test run**
 
 Run: `uv run pytest -q`
 Expected: all pass (about 175).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/app_intel/gui/app.py README.md docs/superpowers/specs/2026-12-21-desktop-app-design.md
 git commit -m "Add the app-intel-gui entry point and docs"
 ```
 
-- [ ] **Step 7: Real run (needs the Gemini key; spends under $0.50)**
+- [x] **Step 7: Real run (needs the Gemini key; spends under $0.50)** — checked offscreen on 2026-12-26, not by eye
 
 Run `uv run app-intel-gui`, pick `org.thoughtcrime.securesms`, ask "Where does Signal configure its CDN hosts?", and confirm: the answer appears, citations are links, clicking one opens the source pane at that line, the status line shows cost. Report anything that looks wrong.

@@ -31,12 +31,12 @@
 - Modify: `pyproject.toml` (through `uv add`), `src/app_intel/schema.sql`, `tests/conftest.py`
 - Create: `src/app_intel/embeddings.py`, `tests/test_embeddings.py`
 
-- [ ] **Step 1: Add the dependency**
+- [x] **Step 1: Add the dependency**
 
 Run: `uv add fastembed`
 Expected: `fastembed` appears under `dependencies` in `pyproject.toml`.
 
-- [ ] **Step 2: Write the failing test** (`tests/test_embeddings.py`)
+- [x] **Step 2: Write the failing test** (`tests/test_embeddings.py`)
 
 ```python
 from app_intel.embeddings import EMBEDDING_DIM, vector_literal
@@ -60,7 +60,7 @@ def test_fake_embedder_ranks_shared_words_higher(fake_embedder):
     assert dot(query, near) > dot(query, far)
 ```
 
-- [ ] **Step 3: Add the fake embedder fixture** (append to `tests/conftest.py`)
+- [x] **Step 3: Add the fake embedder fixture** (append to `tests/conftest.py`)
 
 ```python
 @pytest.fixture
@@ -85,12 +85,12 @@ def fake_embedder():
     return FakeEmbedder()
 ```
 
-- [ ] **Step 4: Run to verify it fails**
+- [x] **Step 4: Run to verify it fails**
 
 Run: `uv run pytest tests/test_embeddings.py -q`
 Expected: FAIL (`ModuleNotFoundError: app_intel.embeddings`).
 
-- [ ] **Step 5: Implement** (`src/app_intel/embeddings.py`)
+- [x] **Step 5: Implement** (`src/app_intel/embeddings.py`)
 
 ```python
 """Text embeddings for semantic search. The real model runs locally; tests inject a fake."""
@@ -134,7 +134,7 @@ def vector_literal(vec: list[float]) -> str:
     return "[" + ",".join(f"{x:.6f}" for x in vec) + "]"
 ```
 
-- [ ] **Step 6: Add the schema** (append to `src/app_intel/schema.sql`)
+- [x] **Step 6: Add the schema** (append to `src/app_intel/schema.sql`)
 
 ```sql
 -- Tier 2: LLM summaries of meaningful source files, with local embeddings for semantic search.
@@ -153,12 +153,12 @@ CREATE TABLE IF NOT EXISTS class_summaries (
 );
 ```
 
-- [ ] **Step 7: Run tests**
+- [x] **Step 7: Run tests**
 
 Run: `uv run pytest -q`
 Expected: all pass (the schema change is exercised by every `conn` fixture).
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add pyproject.toml uv.lock src/app_intel/embeddings.py src/app_intel/schema.sql tests/conftest.py tests/test_embeddings.py
@@ -172,7 +172,7 @@ git commit -m "Add class_summaries table and the embeddings module"
 **Files:**
 - Create: `src/app_intel/summarize.py`, `tests/test_summarize.py`
 
-- [ ] **Step 1: Write the failing tests** (`tests/test_summarize.py`)
+- [x] **Step 1: Write the failing tests** (`tests/test_summarize.py`)
 
 ```python
 from app_intel import db
@@ -250,12 +250,12 @@ def test_select_files_filters_and_skips_summarized(conn, seed_version, tmp_path)
     assert stats.already_done == 1
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `uv run pytest tests/test_summarize.py -q`
 Expected: FAIL (`ModuleNotFoundError: app_intel.summarize`).
 
-- [ ] **Step 3: Implement** (`src/app_intel/summarize.py`, first part)
+- [x] **Step 3: Implement** (`src/app_intel/summarize.py`, first part)
 
 ```python
 """Summarize an app's meaningful source files with an LLM, then embed the summaries."""
@@ -355,12 +355,12 @@ def select_files(
     return jobs, stats
 ```
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `uv run pytest tests/test_summarize.py -q`
 Expected: 4 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/app_intel/summarize.py tests/test_summarize.py
@@ -374,7 +374,7 @@ git commit -m "Select and condense the source files worth summarizing"
 **Files:**
 - Modify: `src/app_intel/summarize.py`, `tests/test_summarize.py`
 
-- [ ] **Step 1: Write the failing tests** (append to `tests/test_summarize.py`)
+- [x] **Step 1: Write the failing tests** (append to `tests/test_summarize.py`)
 
 ```python
 from app_intel.summarize import FileJob, build_prompt, pack, parse_reply
@@ -421,12 +421,12 @@ def test_parse_reply_drops_unknown_files_and_empty_fields_and_junk():
     assert parse_reply("", expected) == {}
 ```
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `uv run pytest tests/test_summarize.py -q`
 Expected: FAIL (`ImportError: cannot import name 'pack'`).
 
-- [ ] **Step 3: Implement** (append to `src/app_intel/summarize.py`; add `import json` at the top imports)
+- [x] **Step 3: Implement** (append to `src/app_intel/summarize.py`; add `import json` at the top imports)
 
 ```python
 SYSTEM_PROMPT = (
@@ -492,12 +492,12 @@ def parse_reply(text: str, expected: set[str]) -> dict[str, tuple[str, str]]:
     return out
 ```
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `uv run pytest tests/test_summarize.py -q`
 Expected: 9 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/app_intel/summarize.py tests/test_summarize.py
@@ -511,7 +511,7 @@ git commit -m "Pack files into batches and parse model replies"
 **Files:**
 - Modify: `src/app_intel/summarize.py`, `tests/test_summarize.py`
 
-- [ ] **Step 1: Write the failing tests** (append to `tests/test_summarize.py`)
+- [x] **Step 1: Write the failing tests** (append to `tests/test_summarize.py`)
 
 ```python
 import json
@@ -647,12 +647,12 @@ def test_estimate_reports_files_and_cost_without_calling_a_model(conn, seed_vers
     assert est.cost_usd > 0
 ```
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `uv run pytest tests/test_summarize.py -q`
 Expected: FAIL (`ImportError: cannot import name 'embed_pending'`).
 
-- [ ] **Step 3: Implement** (append to `src/app_intel/summarize.py`; add these imports at the top: `from concurrent.futures import ThreadPoolExecutor`, `from app_intel import db`, `from app_intel.ask import AskError, AskModel, estimate_cost`, `from app_intel.budget import BudgetExceededError, check_budget, record_usage`, `from app_intel.embeddings import Embedder, vector_literal`)
+- [x] **Step 3: Implement** (append to `src/app_intel/summarize.py`; add these imports at the top: `from concurrent.futures import ThreadPoolExecutor`, `from app_intel import db`, `from app_intel.ask import AskError, AskModel, estimate_cost`, `from app_intel.budget import BudgetExceededError, check_budget, record_usage`, `from app_intel.embeddings import Embedder, vector_literal`)
 
 ```python
 EMBED_BATCH = 64
@@ -813,12 +813,12 @@ def embed_pending(conn: psycopg.Connection, embedder: Embedder, version_id: int)
     return done
 ```
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `uv run pytest tests/test_summarize.py -q`
 Expected: 17 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/app_intel/summarize.py tests/test_summarize.py
@@ -833,7 +833,7 @@ git commit -m "Summarize files in parallel batches, store and embed the results"
 - Create: `src/app_intel/semantic.py`, `tests/test_semantic.py`
 - Modify: `src/app_intel/ask.py`, `tests/test_ask.py`
 
-- [ ] **Step 1: Write the failing tests** (`tests/test_semantic.py`)
+- [x] **Step 1: Write the failing tests** (`tests/test_semantic.py`)
 
 ```python
 from app_intel import db
@@ -889,12 +889,12 @@ def test_count_summaries(conn, seed_version, fake_embedder):
     assert count_summaries(conn, version.version_id) == 1
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [x] **Step 2: Run to verify it fails**
 
 Run: `uv run pytest tests/test_semantic.py -q`
 Expected: FAIL (`ModuleNotFoundError: app_intel.semantic`).
 
-- [ ] **Step 3: Implement** (`src/app_intel/semantic.py`)
+- [x] **Step 3: Implement** (`src/app_intel/semantic.py`)
 
 ```python
 """Query the embedded class summaries by meaning."""
@@ -941,12 +941,12 @@ def semantic_search(
     return [SemanticHit(f, c, n, s, float(sim)) for f, c, n, s, sim in rows]
 ```
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `uv run pytest tests/test_semantic.py -q`
 Expected: 2 passed.
 
-- [ ] **Step 5: Write the failing Ask tests** (append to `tests/test_ask.py`; check the file's imports first and add `AppToolbox`, `db`, `RipgrepSearcher` imports only if missing)
+- [x] **Step 5: Write the failing Ask tests** (append to `tests/test_ask.py`; check the file's imports first and add `AppToolbox`, `db`, `RipgrepSearcher` imports only if missing)
 
 ```python
 def test_semantic_search_tool_returns_hits(conn, seed_version, tmp_path, fake_embedder):
@@ -988,12 +988,12 @@ def test_semantic_search_tool_explains_when_there_are_no_summaries(conn, seed_ve
     assert "app-intel summarize" in result["note"]
 ```
 
-- [ ] **Step 6: Run to verify they fail**
+- [x] **Step 6: Run to verify they fail**
 
 Run: `uv run pytest tests/test_ask.py -q -k semantic`
 Expected: FAIL (`unexpected keyword argument 'embedder'`).
 
-- [ ] **Step 7: Implement the Ask changes** in `src/app_intel/ask.py`
+- [x] **Step 7: Implement the Ask changes** in `src/app_intel/ask.py`
 
 a. Imports: add `from app_intel.embeddings import Embedder, default_embedder` and `from app_intel.semantic import count_summaries, semantic_search`.
 
@@ -1059,12 +1059,12 @@ g. System prompt line 36 (`3. Use ...`): append the sentence ` When class names 
 
 h. `GeminiAskModel.start_session`: replace `tools=[types.Tool(function_declarations=declarations)],` with `tools=[types.Tool(function_declarations=declarations)] if declarations else None,` (summarization sends no tools).
 
-- [ ] **Step 8: Run the full suite**
+- [x] **Step 8: Run the full suite**
 
 Run: `uv run pytest -q`
 Expected: all pass.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add src/app_intel/semantic.py src/app_intel/ask.py tests/test_semantic.py tests/test_ask.py
@@ -1078,7 +1078,7 @@ git commit -m "Add the semantic_search tool to Ask"
 **Files:**
 - Modify: `src/app_intel/cli.py`, `README.md`
 
-- [ ] **Step 1: Add the handler** to `src/app_intel/cli.py` (after `_eval`; add imports `from app_intel import summarize as summarize_mod` and `from app_intel.embeddings import default_embedder` at the top, matching the file's import style)
+- [x] **Step 1: Add the handler** to `src/app_intel/cli.py` (after `_eval`; add imports `from app_intel import summarize as summarize_mod` and `from app_intel.embeddings import default_embedder` at the top, matching the file's import style)
 
 ```python
 def _summarize(conn: psycopg.Connection, settings: Settings, args: argparse.Namespace) -> int:
@@ -1136,7 +1136,7 @@ def _summarize(conn: psycopg.Connection, settings: Settings, args: argparse.Name
 
 (If `db` is not imported in `cli.py`, add `from app_intel import db`.)
 
-- [ ] **Step 2: Register the subcommand** (next to the `eval` parser in `build_parser`)
+- [x] **Step 2: Register the subcommand** (next to the `eval` parser in `build_parser`)
 
 ```python
     p = subcommands.add_parser(
@@ -1151,19 +1151,19 @@ def _summarize(conn: psycopg.Connection, settings: Settings, args: argparse.Name
     p.set_defaults(handler=_summarize)
 ```
 
-- [ ] **Step 3: Smoke-test the estimate**
+- [x] **Step 3: Smoke-test the estimate**
 
 Run: `uv run app-intel summarize com.google.android.apps.authenticator2 --estimate`
 Expected: prints a file count and a cost line, calls no model, exits 0.
 
-- [ ] **Step 4: Update `README.md`**: in the stage table change the last row to `| Deep index — summaries & embeddings | Working (`app-intel summarize <package>`) |`; add a line under the command list: `uv run app-intel summarize <package> [--estimate] [--limit N]   # LLM-summarize files and embed them; enables semantic_search`; update the Status line to say embeddings and summaries are working for a single app at a time.
+- [x] **Step 4: Update `README.md`**: in the stage table change the last row to `| Deep index — summaries & embeddings | Working (`app-intel summarize <package>`) |`; add a line under the command list: `uv run app-intel summarize <package> [--estimate] [--limit N]   # LLM-summarize files and embed them; enables semantic_search`; update the Status line to say embeddings and summaries are working for a single app at a time.
 
-- [ ] **Step 5: Run the full suite**
+- [x] **Step 5: Run the full suite**
 
 Run: `uv run pytest -q`
 Expected: all pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/app_intel/cli.py README.md
@@ -1174,8 +1174,8 @@ git commit -m "Add the summarize command and document it"
 
 ### Task 7: Real run and eval
 
-- [ ] **Step 1: Estimate Authenticator.** `uv run app-intel summarize com.google.android.apps.authenticator2 --estimate`. If the estimate exceeds $2.50, stop and report to the user before spending anything.
-- [ ] **Step 2: Run it** with a cumulative cap: `uv run app-intel summarize com.google.android.apps.authenticator2 --budget 3.5`. The first run downloads the embedding model (about 130 MB). Expected: a report with `summarized` near the estimate and a small `failed`.
-- [ ] **Step 3: Spot-check ten summaries** against the real code in SQL: `SELECT file, suggested_name, summary FROM class_summaries ORDER BY random() LIMIT 10`.
-- [ ] **Step 4: Rerun the eval** for `com.google.android.apps.authenticator2` with `--no-escalate` and compare with the earlier result (`auth-01` failed with correct citations but the wrong file).
-- [ ] **Step 5: Push and update the PR** (`gh auth switch -u mohamedkhairy953` first), then report results and the cost to the user.
+- [x] **Step 1: Estimate Authenticator.** `uv run app-intel summarize com.google.android.apps.authenticator2 --estimate`. If the estimate exceeds $2.50, stop and report to the user before spending anything.
+- [x] **Step 2: Run it** with a cumulative cap: `uv run app-intel summarize com.google.android.apps.authenticator2 --budget 3.5`. The first run downloads the embedding model (about 130 MB). Expected: a report with `summarized` near the estimate and a small `failed`.
+- [x] **Step 3: Spot-check ten summaries** against the real code in SQL: `SELECT file, suggested_name, summary FROM class_summaries ORDER BY random() LIMIT 10`.
+- [x] **Step 4: Rerun the eval** for `com.google.android.apps.authenticator2` with `--no-escalate` and compare with the earlier result (`auth-01` failed with correct citations but the wrong file).
+- [x] **Step 5: Push and update the PR** (`gh auth switch -u mohamedkhairy953` first), then report results and the cost to the user.
